@@ -23,7 +23,7 @@ export function buildAlerts(views: CardView[], bankBonuses: BankBonus[], today: 
 
   for (const v of views) {
     const { card, bonus, fee, program } = v;
-    const href = `/cards/${card.id}`;
+    const href = `/cards/view?id=${card.id}`;
 
     if (card.status === "active") {
       for (const m of bonus.overdue) {

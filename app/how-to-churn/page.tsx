@@ -15,7 +15,6 @@ export const metadata: Metadata = {
     "A plain-English beginner's guide to credit card churning in Canada: welcome bonuses, minimum spend, credit scores, bank rules and redeeming points.",
 };
 
-export const dynamic = "force-dynamic";
 
 const TOC = [
   { id: "what-is-churning", label: "What is churning?" },
@@ -326,11 +325,11 @@ export default function HowToChurnPage() {
           <div className="mt-14 rounded-2xl bg-ink p-8 text-white">
             <h2 className="!mt-0 !text-white">Ready to start?</h2>
             <p className="!text-white/70">
-              Create an account, add the cards you already have, and SpendThrift will tell you what you&apos;re eligible for next.
+              Open the app (no sign-up needed), add the cards you already have, and SpendThrift will tell you what you&apos;re eligible for next.
             </p>
             <div className="mt-6 flex flex-wrap gap-3">
-              <ButtonLink href="/signup" className="rounded-full !bg-white !text-ink hover:!bg-white/90">
-                Create your account <ArrowRightIcon size={16} />
+              <ButtonLink href="/dashboard" className="rounded-full !bg-white !text-ink hover:!bg-white/90">
+                Open SpendThrift <ArrowRightIcon size={16} />
               </ButtonLink>
               <Link href="/#offers" className="inline-flex items-center rounded-full border border-white/25 px-4 py-2 text-sm font-medium !text-white !no-underline hover:bg-white/10">
                 See top offers

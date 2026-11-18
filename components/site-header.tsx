@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { getCurrentUser } from "@/lib/auth";
 import { Logo } from "./logo";
 import { ArrowRightIcon } from "./icons";
 import { cx } from "./ui";
@@ -12,7 +11,6 @@ const LINKS = [
 ];
 
 export function SiteHeader({ dark = false }: { dark?: boolean }) {
-  const user = getCurrentUser();
   return (
     <header className={cx("relative z-20", !dark && "border-b border-stone-200 bg-paper/90 backdrop-blur")}>
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
@@ -43,35 +41,15 @@ export function SiteHeader({ dark = false }: { dark?: boolean }) {
           >
             Guide
           </Link>
-          {user ? (
-            <Link
-              href="/dashboard"
-              className={cx(
-                "inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold transition",
-                dark ? "bg-white text-ink hover:bg-white/90" : "bg-ink text-white hover:bg-stone-800"
-              )}
-            >
-              Dashboard <ArrowRightIcon size={15} />
-            </Link>
-          ) : (
-            <>
-              <Link
-                href="/login"
-                className={cx("text-sm font-medium", dark ? "text-white/80 hover:text-white" : "text-stone-700 hover:text-stone-900")}
-              >
-                Log in
-              </Link>
-              <Link
-                href="/signup"
-                className={cx(
-                  "inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold transition",
-                  dark ? "bg-white text-ink hover:bg-white/90" : "bg-ink text-white hover:bg-stone-800"
-                )}
-              >
-                Sign up <ArrowRightIcon size={15} />
-              </Link>
-            </>
-          )}
+          <Link
+            href="/dashboard"
+            className={cx(
+              "inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold transition",
+              dark ? "bg-white text-ink hover:bg-white/90" : "bg-ink text-white hover:bg-stone-800"
+            )}
+          >
+            Open the app <ArrowRightIcon size={15} />
+          </Link>
         </div>
       </div>
     </header>

@@ -1,27 +1,15 @@
-"use server";
-
-import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
-import { requireUser } from "@/lib/auth";
 import { milestonesFromCatalog } from "@/lib/calc";
 import { getCatalogCard, getIssuerMap, getPlayers, getUserCard } from "@/lib/data";
-import { db, tx } from "@/lib/db";
 import { todayISO } from "@/lib/dates";
 import { bool, date, id, int, month, num, parseMilestones, str } from "@/lib/form";
-import type { ActionState, CardStatus, Milestone } from "@/lib/types";
+import { cardHref, navigate } from "@/lib/nav";
+import { mutate, newId, nowStamp } from "@/lib/store";
+import type { ActionState, CardStatus, Milestone, Network, UserCard } from "@/lib/types";
 
 const STATUSES: CardStatus[] = ["planned", "pending", "active", "closed", "denied"];
 
-function revalidateCards(cardId?: number) {
-  revalidatePath("/cards");
-  revalidatePath("/dashboard");
-  revalidatePath("/explore");
-  revalidatePath("/credit");
-  if (cardId) revalidatePath(`/cards/${cardId}`);
-}
-
-function ownedPlayer(userId: number, playerId: number | null): number | null {
-  const players = getPlayers(userId);
+function ownedPlayer(playerId: number | null): number | null {
+  const players = getPlayers();
   if (playerId && players.some((p) => p.id === playerId)) return playerId;
   return players[0]?.id ?? null;
 }
@@ -36,10 +24,16 @@ function bonusReceived(milestones: Milestone[], current: string | null): string 
   return null;
 }
 
+function updateCard(cardId: number, patch: Partial<UserCard>) {
+  mutate((d) => {
+    const card = d.cards.find((c) => c.id === cardId);
+    if (card) Object.assign(card, patch, { updated_at: nowStamp() });
+  });
+}
+
 export async function saveCard(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const user = requireUser();
   const cardId = id(fd, "card_id");
-  const existing = cardId ? getUserCard(user.id, cardId) : null;
+  const existing = cardId ? getUserCard(1, cardId) : null;
   if (cardId && !existing) return { error: "That card no longer exists." };
 
   const status = (str(fd, "status") as CardStatus) ?? "active";
@@ -47,9 +41,8 @@ export async function saveCard(_prev: ActionState, fd: FormData): Promise<Action
 
   const catalogSlug = str(fd, "catalog_slug");
   const catalog = catalogSlug ? getCatalogCard(catalogSlug) : null;
-  const issuers = getIssuerMap();
   const issuerId = str(fd, "issuer_id") ?? catalog?.issuer_id ?? null;
-  const issuer = issuerId ? issuers.get(issuerId) : undefined;
+  const issuer = issuerId ? getIssuerMap().get(issuerId) : undefined;
 
   const name = str(fd, "name", 120) ?? catalog?.name;
   if (!name) return { error: "Give the card a name." };
@@ -65,14 +58,15 @@ export async function saveCard(_prev: ActionState, fd: FormData): Promise<Action
   const milestones = parseMilestones(str(fd, "milestones", 20000));
   const statementDay = int(fd, "statement_day");
   if (statementDay !== null && (statementDay < 1 || statementDay > 31)) return { error: "Statement day must be between 1 and 31." };
+  const network = str(fd, "network");
 
-  const row = {
-    player_id: ownedPlayer(user.id, id(fd, "player_id")),
+  const fields: Omit<UserCard, "id" | "user_id" | "created_at" | "updated_at"> = {
+    player_id: ownedPlayer(id(fd, "player_id")),
     catalog_slug: catalog?.slug ?? null,
     name,
     issuer_id: issuer?.id ?? null,
     issuer_name: issuerName,
-    network: ["visa", "mastercard", "amex"].includes(str(fd, "network") ?? "") ? str(fd, "network") : null,
+    network: ["visa", "mastercard", "amex"].includes(network ?? "") ? (network as Network) : null,
     kind: str(fd, "kind") === "business" ? "business" : "personal",
     program_id: str(fd, "program_id"),
     status,
@@ -82,14 +76,14 @@ export async function saveCard(_prev: ActionState, fd: FormData): Promise<Action
     planned_for: status === "planned" ? month(fd, "planned_for") : null,
     credit_limit: num(fd, "credit_limit"),
     annual_fee: num(fd, "annual_fee") ?? 0,
-    first_year_waived: bool(fd, "first_year_waived") ? 1 : 0,
+    first_year_waived: bool(fd, "first_year_waived"),
     statement_day: statementDay,
     fx_fee: num(fd, "fx_fee"),
-    milestones: JSON.stringify(milestones),
+    milestones,
     spend_progress: Math.max(0, num(fd, "spend_progress") ?? 0),
     bonus_received_date: bonusReceived(milestones, date(fd, "bonus_received_date")),
     bonus_value_override: num(fd, "bonus_value_override"),
-    referral_used: bool(fd, "referral_used") ? 1 : 0,
+    referral_used: bool(fd, "referral_used"),
     application_source: str(fd, "application_source", 200),
     retention_offers: str(fd, "retention_offers"),
     product_change: str(fd, "product_change", 200),
@@ -99,157 +93,149 @@ export async function saveCard(_prev: ActionState, fd: FormData): Promise<Action
     notes: str(fd, "notes", 5000),
   };
 
-  const cols = Object.keys(row) as (keyof typeof row)[];
-  let savedId = cardId;
-  tx(() => {
+  let savedId = cardId ?? 0;
+  mutate((d) => {
     if (existing && cardId) {
-      db()
-        .prepare(`UPDATE user_cards SET ${cols.map((c) => `${c} = @${c}`).join(", ")}, updated_at = datetime('now') WHERE id = @id AND user_id = @user_id`)
-        .run({ ...row, id: cardId, user_id: user.id });
-    } else {
-      const result = db()
-        .prepare(`INSERT INTO user_cards (user_id, ${cols.join(", ")}) VALUES (@user_id, ${cols.map((c) => `@${c}`).join(", ")})`)
-        .run({ ...row, user_id: user.id });
-      savedId = Number(result.lastInsertRowid);
-
-      const inquiry = str(fd, "log_inquiry");
-      if (inquiry && inquiry !== "none" && status !== "planned") {
-        db()
-          .prepare(
-            "INSERT INTO inquiries (user_id, player_id, user_card_id, lender, reason, date, equifax, transunion) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-          )
-          .run(
-            user.id,
-            row.player_id,
-            savedId,
-            issuerName,
-            `Credit card application: ${name}`,
-            applied ?? approved ?? todayISO(),
-            inquiry === "equifax" || inquiry === "both" ? 1 : 0,
-            inquiry === "transunion" || inquiry === "both" ? 1 : 0
-          );
-      }
+      const card = d.cards.find((c) => c.id === cardId);
+      if (card) Object.assign(card, fields, { updated_at: nowStamp() });
+      return;
+    }
+    savedId = newId(d);
+    d.cards.push({ ...fields, id: savedId, user_id: 1, created_at: nowStamp(), updated_at: nowStamp() });
+    const inquiry = str(fd, "log_inquiry");
+    if (inquiry && inquiry !== "none" && status !== "planned") {
+      d.inquiries.push({
+        id: newId(d),
+        user_id: 1,
+        player_id: fields.player_id,
+        user_card_id: savedId,
+        lender: issuerName,
+        reason: `Credit card application: ${name}`,
+        date: applied ?? approved ?? todayISO(),
+        equifax: inquiry === "equifax" || inquiry === "both",
+        transunion: inquiry === "transunion" || inquiry === "both",
+      });
     }
   });
 
-  revalidateCards(savedId ?? undefined);
-  redirect(existing ? `/cards/${savedId}?saved=1` : `/cards/${savedId}?created=1`);
+  navigate(cardHref(savedId, existing ? "saved" : "created"));
+  return { ok: true };
 }
 
 export async function updateSpend(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const user = requireUser();
   const cardId = id(fd, "card_id");
   const amount = num(fd, "spend_progress");
   const add = num(fd, "add_spend");
   if (!cardId) return { error: "Missing card." };
-  const card = getUserCard(user.id, cardId);
+  const card = getUserCard(1, cardId);
   if (!card) return { error: "That card no longer exists." };
   const next = add !== null ? card.spend_progress + add : amount;
   if (next === null || next < 0) return { error: "Enter an amount of $0 or more." };
-  db()
-    .prepare("UPDATE user_cards SET spend_progress = ?, updated_at = datetime('now') WHERE id = ? AND user_id = ?")
-    .run(Math.round(next * 100) / 100, cardId, user.id);
-  revalidateCards(cardId);
+  updateCard(cardId, { spend_progress: Math.round(next * 100) / 100 });
   return { ok: true };
 }
 
 export async function setMilestoneStatus(fd: FormData) {
-  const user = requireUser();
   const cardId = id(fd, "card_id");
   const index = int(fd, "index");
   const status = str(fd, "status");
   if (!cardId || index === null || !["pending", "posted", "missed"].includes(status ?? "")) return;
-  const card = getUserCard(user.id, cardId);
+  const card = getUserCard(1, cardId);
   if (!card || !card.milestones[index]) return;
   const milestones = card.milestones.map((m, i) =>
-    i === index
-      ? { ...m, status: status as Milestone["status"], posted_date: status === "posted" ? todayISO() : null }
-      : m
+    i === index ? { ...m, status: status as Milestone["status"], posted_date: status === "posted" ? todayISO() : null } : m
   );
   const received = status === "pending" ? null : bonusReceived(milestones, card.bonus_received_date);
-  db()
-    .prepare("UPDATE user_cards SET milestones = ?, bonus_received_date = ?, updated_at = datetime('now') WHERE id = ? AND user_id = ?")
-    .run(JSON.stringify(milestones), received, cardId, user.id);
-  revalidateCards(cardId);
+  updateCard(cardId, { milestones, bonus_received_date: received });
 }
 
 export async function approveCard(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const user = requireUser();
   const cardId = id(fd, "card_id");
   const approved = date(fd, "approved_date");
   if (!cardId || !approved) return { error: "Choose the approval date." };
-  const card = getUserCard(user.id, cardId);
+  const card = getUserCard(1, cardId);
   if (!card) return { error: "That card no longer exists." };
   let milestones = card.milestones;
   const catalog = card.catalog_slug ? getCatalogCard(card.catalog_slug) : null;
   if (catalog && card.spend_progress === 0 && milestones.every((m) => m.status === "pending")) {
     milestones = milestonesFromCatalog(catalog, approved);
   }
-  db()
-    .prepare(
-      "UPDATE user_cards SET status = 'active', approved_date = ?, applied_date = COALESCE(applied_date, ?), credit_limit = COALESCE(?, credit_limit), milestones = ?, updated_at = datetime('now') WHERE id = ? AND user_id = ?"
-    )
-    .run(approved, approved, num(fd, "credit_limit"), JSON.stringify(milestones), cardId, user.id);
-  revalidateCards(cardId);
+  updateCard(cardId, {
+    status: "active",
+    approved_date: approved,
+    applied_date: card.applied_date ?? approved,
+    credit_limit: num(fd, "credit_limit") ?? card.credit_limit,
+    milestones,
+  });
   return { ok: true };
 }
 
 export async function closeCard(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const user = requireUser();
   const cardId = id(fd, "card_id");
   const closed = date(fd, "closed_date");
   if (!cardId || !closed) return { error: "Choose the date you closed the card." };
-  const card = getUserCard(user.id, cardId);
+  const card = getUserCard(1, cardId);
   if (!card) return { error: "That card no longer exists." };
   if (card.approved_date && closed < card.approved_date) return { error: "The closing date can't be before the approval date." };
-  db()
-    .prepare(
-      "UPDATE user_cards SET status = 'closed', closed_date = ?, product_change = COALESCE(?, product_change), updated_at = datetime('now') WHERE id = ? AND user_id = ?"
-    )
-    .run(closed, str(fd, "product_change", 200), cardId, user.id);
-  revalidateCards(cardId);
+  updateCard(cardId, { status: "closed", closed_date: closed, product_change: str(fd, "product_change", 200) ?? card.product_change });
   return { ok: true };
 }
 
 export async function deleteCard(fd: FormData) {
-  const user = requireUser();
   const cardId = id(fd, "card_id");
   if (!cardId) return;
-  db().prepare("DELETE FROM user_cards WHERE id = ? AND user_id = ?").run(cardId, user.id);
-  revalidateCards();
-  redirect("/cards");
+  navigate("/cards");
+  mutate((d) => {
+    d.cards = d.cards.filter((c) => c.id !== cardId);
+    for (const list of [d.inquiries, d.referrals]) list.forEach((x) => x.user_card_id === cardId && (x.user_card_id = null));
+  });
 }
 
 /** Adds a catalog card to the user's plan (status "planned"). */
 export async function planCard(fd: FormData) {
-  const user = requireUser();
   const slug = str(fd, "slug");
   const catalog = slug ? getCatalogCard(slug) : null;
   if (!catalog) return;
   const issuer = getIssuerMap().get(catalog.issuer_id);
-  const playerId = ownedPlayer(user.id, id(fd, "player_id"));
-  const result = db()
-    .prepare(
-      `INSERT INTO user_cards (user_id, player_id, catalog_slug, name, issuer_id, issuer_name, network, kind, program_id, status,
-        planned_for, annual_fee, first_year_waived, fx_fee, milestones)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'planned', ?, ?, ?, ?, ?)`
-    )
-    .run(
-      user.id,
-      playerId,
-      catalog.slug,
-      catalog.name,
-      catalog.issuer_id,
-      issuer?.name ?? catalog.issuer_id,
-      catalog.network,
-      catalog.kind,
-      catalog.program_id,
-      month(fd, "planned_for") ?? todayISO().slice(0, 7),
-      catalog.annual_fee,
-      catalog.first_year_waived ? 1 : 0,
-      catalog.fx_fee,
-      JSON.stringify(milestonesFromCatalog(catalog, null))
-    );
-  revalidateCards();
-  redirect(`/cards/${Number(result.lastInsertRowid)}?planned=1`);
+  let cardId = 0;
+  mutate((d) => {
+    cardId = newId(d);
+    d.cards.push({
+      id: cardId,
+      user_id: 1,
+      player_id: ownedPlayer(id(fd, "player_id")),
+      catalog_slug: catalog.slug,
+      name: catalog.name,
+      issuer_id: catalog.issuer_id,
+      issuer_name: issuer?.name ?? catalog.issuer_id,
+      network: catalog.network,
+      kind: catalog.kind,
+      program_id: catalog.program_id,
+      status: "planned",
+      applied_date: null,
+      approved_date: null,
+      closed_date: null,
+      planned_for: month(fd, "planned_for") ?? todayISO().slice(0, 7),
+      credit_limit: null,
+      annual_fee: catalog.annual_fee,
+      first_year_waived: catalog.first_year_waived,
+      statement_day: null,
+      fx_fee: catalog.fx_fee,
+      milestones: milestonesFromCatalog(catalog, null),
+      spend_progress: 0,
+      bonus_received_date: null,
+      bonus_value_override: null,
+      referral_used: false,
+      application_source: null,
+      retention_offers: null,
+      product_change: null,
+      denial_reason: null,
+      nexus_credit_used: null,
+      last_used_date: null,
+      notes: null,
+      created_at: nowStamp(),
+      updated_at: nowStamp(),
+    });
+  });
+  navigate(cardHref(cardId, "planned"));
 }

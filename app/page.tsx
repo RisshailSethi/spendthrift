@@ -21,15 +21,12 @@ import { ButtonLink, Badge } from "@/components/ui";
 import { catalogBonusValue, catalogFirstYearValue } from "@/lib/calc";
 import { getCatalog, getIssuers, getPrograms } from "@/lib/data";
 import { money, programAmount } from "@/lib/format";
-import { getCurrentUser } from "@/lib/auth";
 import { formatDate } from "@/lib/dates";
-
-export const dynamic = "force-dynamic";
 
 const STEPS = [
   {
-    title: "Create your account",
-    body: "Sign up with an email and password. No bank logins, ever — you stay in control of what you enter.",
+    title: "Open the app",
+    body: "No sign-up and no bank logins. Everything you enter is saved privately in your own browser.",
   },
   {
     title: "Add the cards you hold",
@@ -98,8 +95,12 @@ const FAQS = [
     a: "Each application adds a hard inquiry, which usually lowers your score a little for a while. If you pay in full every month and space out applications, most people's scores recover quickly. The guide explains how it works with Equifax and TransUnion.",
   },
   {
-    q: "Do I need to connect my bank accounts?",
-    a: "No. SpendThrift never asks for bank logins. You enter your cards, spend progress and balances yourself.",
+    q: "Do I need an account or my bank logins?",
+    a: "No. There's nothing to sign up for and SpendThrift never asks for bank logins. You enter your cards, spend progress and balances yourself.",
+  },
+  {
+    q: "Where is my data stored?",
+    a: "Only in your browser, on your device. Nothing is sent to a server. Use Settings to download a backup or move your data to another device.",
   },
   {
     q: "How current is the card information?",
@@ -112,7 +113,6 @@ const FAQS = [
 ];
 
 export default function Home() {
-  const user = getCurrentUser();
   const catalog = getCatalog();
   const programs = new Map(getPrograms().map((p) => [p.id, p]));
   const vals = new Map(getPrograms().map((p) => [p.id, p.cpp]));
@@ -151,10 +151,10 @@ export default function Home() {
               </p>
               <div className="mt-9 flex flex-wrap items-center gap-3">
                 <Link
-                  href={user ? "/dashboard" : "/signup"}
+                  href="/dashboard"
                   className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 text-sm font-semibold text-ink transition hover:bg-white/90"
                 >
-                  {user ? "Go to your dashboard" : "Start tracking"} <ArrowRightIcon size={16} />
+                  Start tracking <ArrowRightIcon size={16} />
                 </Link>
                 <Link
                   href="/how-to-churn"
@@ -281,7 +281,7 @@ export default function Home() {
               Welcome bonus value minus the first-year fee, using our default point values. Checked {formatDate(verified)}.
             </p>
           </div>
-          <ButtonLink href={user ? "/explore" : "/signup"} variant="secondary">
+          <ButtonLink href="/explore" variant="secondary">
             See all {catalog.length} cards <ArrowRightIcon size={16} />
           </ButtonLink>
         </div>
@@ -358,14 +358,14 @@ export default function Home() {
             Add your cards in a few minutes and let SpendThrift keep track of the dates, the spend and the rules.
           </p>
           <ul className="mt-6 flex flex-wrap justify-center gap-x-6 gap-y-2 text-sm text-stone-600">
-            {["No bank logins", "Canadian cards only", "Your data stays yours"].map((t) => (
+            {["No sign-up", "No bank logins", "Data stays on your device"].map((t) => (
               <li key={t} className="inline-flex items-center gap-1.5">
                 <CheckIcon size={16} className="text-brand-600" /> {t}
               </li>
             ))}
           </ul>
-          <ButtonLink href={user ? "/dashboard" : "/signup"} size="lg" className="mt-8 rounded-full">
-            {user ? "Open your dashboard" : "Create your account"} <ArrowRightIcon size={16} />
+          <ButtonLink href="/dashboard" size="lg" className="mt-8 rounded-full">
+            Open SpendThrift <ArrowRightIcon size={16} />
           </ButtonLink>
         </div>
       </section>

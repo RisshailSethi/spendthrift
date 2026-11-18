@@ -1,28 +1,18 @@
-"use server";
-
-import { revalidatePath } from "next/cache";
-import { requireUser } from "@/lib/auth";
 import { getPlayers } from "@/lib/data";
-import { db } from "@/lib/db";
 import { todayISO } from "@/lib/dates";
 import { date, id, num, str } from "@/lib/form";
-import type { ActionState } from "@/lib/types";
-
-function refresh() {
-  revalidatePath("/bank-bonuses");
-  revalidatePath("/dashboard");
-}
+import { mutate, newId } from "@/lib/store";
+import type { ActionState, BankBonus } from "@/lib/types";
 
 export async function saveBankBonus(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const user = requireUser();
   const bank = str(fd, "bank", 80);
   if (!bank) return { error: "Enter the bank." };
   const amount = num(fd, "bonus_amount");
   if (amount === null || amount < 0) return { error: "Enter the bonus amount." };
   const link = str(fd, "link", 500);
   if (link && !/^https?:\/\//i.test(link)) return { error: "Links need to start with http:// or https://" };
-  const players = getPlayers(user.id);
-  const row = {
+  const players = getPlayers();
+  const fields: Omit<BankBonus, "id"> = {
     player_id: players.find((p) => p.id === id(fd, "player_id"))?.id ?? players[0]?.id ?? null,
     bank,
     account_name: str(fd, "account_name", 120),
@@ -38,33 +28,26 @@ export async function saveBankBonus(_prev: ActionState, fd: FormData): Promise<A
     link,
     notes: str(fd, "notes", 2000),
   };
-  const cols = Object.keys(row) as (keyof typeof row)[];
   const existing = id(fd, "bonus_id");
-  if (existing) {
-    db()
-      .prepare(`UPDATE bank_bonuses SET ${cols.map((c) => `${c} = @${c}`).join(", ")} WHERE id = @id AND user_id = @user_id`)
-      .run({ ...row, id: existing, user_id: user.id });
-  } else {
-    db()
-      .prepare(`INSERT INTO bank_bonuses (user_id, ${cols.join(", ")}) VALUES (@user_id, ${cols.map((c) => `@${c}`).join(", ")})`)
-      .run({ ...row, user_id: user.id });
-  }
-  refresh();
+  mutate((d) => {
+    const current = existing ? d.bankBonuses.find((b) => b.id === existing) : undefined;
+    if (current) Object.assign(current, fields);
+    else d.bankBonuses.push({ ...fields, id: newId(d) });
+  });
   return { ok: true };
 }
 
 export async function markBankBonus(fd: FormData) {
-  const user = requireUser();
   const bonusId = id(fd);
   const field = str(fd, "field");
   if (!bonusId || (field !== "bonus_received_date" && field !== "closed_date")) return;
-  db().prepare(`UPDATE bank_bonuses SET ${field} = ? WHERE id = ? AND user_id = ?`).run(todayISO(), bonusId, user.id);
-  refresh();
+  mutate((d) => {
+    const b = d.bankBonuses.find((x) => x.id === bonusId);
+    if (b) b[field] = todayISO();
+  });
 }
 
 export async function deleteBankBonus(fd: FormData) {
-  const user = requireUser();
   const bonusId = id(fd);
-  if (bonusId) db().prepare("DELETE FROM bank_bonuses WHERE id = ? AND user_id = ?").run(bonusId, user.id);
-  refresh();
+  if (bonusId) mutate((d) => void (d.bankBonuses = d.bankBonuses.filter((b) => b.id !== bonusId)));
 }

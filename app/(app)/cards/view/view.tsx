@@ -1,12 +1,15 @@
-import type { Metadata } from "next";
+"use client";
+
+import { useSearchParams } from "next/navigation";
+import { useAppData } from "@/lib/use-app-data";
+import { PageLoading } from "@/components/page-loading";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { BonusBadge, BonusProgress } from "@/components/bonus-progress";
 import { CardArt } from "@/components/card-art";
 import { CardForm } from "@/components/card-form";
 import { ConfirmSubmit, ModalForm } from "@/components/forms";
-import { ArrowLeftIcon, CheckIcon, InfoIcon, TrashIcon } from "@/components/icons";
-import { Badge, Card, CardHeader, cx } from "@/components/ui";
+import { ArrowLeftIcon, CardIcon, CheckIcon, InfoIcon, TrashIcon } from "@/components/icons";
+import { Badge, ButtonLink, Card, CardHeader, EmptyState, cx } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { buildCardView, loadViewContext, STATUS_META } from "@/lib/cards";
 import { categoryLabel } from "@/lib/categories";
@@ -16,18 +19,23 @@ import { formatDate, formatMonth, relativeDays } from "@/lib/dates";
 import { money, networkLabel, number, percent, programAmount, rateLabel } from "@/lib/format";
 import { approveCard, closeCard, deleteCard, saveCard } from "../actions";
 
-export const metadata: Metadata = { title: "Card details" };
-
-export default function CardDetailPage({
-  params,
-  searchParams,
-}: {
-  params: { id: string };
-  searchParams: { created?: string; planned?: string; saved?: string };
-}) {
+export default function CardDetailView() {
+  const data = useAppData();
+  const searchParams = Object.fromEntries(useSearchParams().entries()) as Record<string, string | undefined>;
+  const params = { id: searchParams.id ?? "" };
+  if (!data) return <PageLoading />;
   const user = requireUser();
   const card = getUserCard(user.id, Number(params.id));
-  if (!card) notFound();
+  if (!card) {
+    return (
+      <EmptyState
+        icon={<CardIcon size={22} />}
+        title="Card not found"
+        description="It may have been deleted, or it was saved in a different browser."
+        action={<ButtonLink href="/cards">Back to my cards</ButtonLink>}
+      />
+    );
+  }
   const ctx = loadViewContext(user.id);
   const view = buildCardView(card, ctx);
   const { catalog, program, issuer, fee, bonus } = view;

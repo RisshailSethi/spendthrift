@@ -1,5 +1,9 @@
-// Read-side data access. Writes live in each route's server actions.
-import { db } from "./db";
+// Read-side data access. Reference data (cards, issuers, programs) is bundled
+// from lib/seed; a visitor's own data comes from the browser store.
+// The `userId` parameters are kept for call-site compatibility and ignored.
+import { CARDS, CATALOG_VERIFIED_AT, type CardSeed } from "./seed/cards";
+import { ISSUERS, PROGRAMS, TRANSFERS } from "./seed/reference";
+import { getState } from "./store";
 import type {
   BankBonus,
   CatalogCard,
@@ -15,169 +19,148 @@ import type {
   UserCard,
 } from "./types";
 
-type Row = Record<string, unknown>;
-
-function json<T>(value: unknown, fallback: T): T {
-  if (typeof value !== "string") return fallback;
-  try {
-    return JSON.parse(value) as T;
-  } catch {
-    return fallback;
-  }
-}
-
-const bool = (value: unknown) => value === 1 || value === true;
-
-function all(sql: string, ...params: (string | number | null)[]): Row[] {
-  return db().prepare(sql).all(...params) as Row[];
-}
-
-function one(sql: string, ...params: (string | number | null)[]): Row | undefined {
-  return db().prepare(sql).get(...params) as Row | undefined;
-}
-
 // ───────────── reference data ─────────────
 
-function toIssuer(r: Row): Issuer {
-  return { ...(r as unknown as Issuer), tips: json<string[]>(r.tips, []) };
-}
+const issuers: Issuer[] = ISSUERS.map((i) => ({
+  id: i.id,
+  name: i.name,
+  short_name: i.short,
+  color: i.color,
+  website: i.website,
+  rule_scope: i.scope,
+  rule_months: i.months,
+  rule_summary: i.rule,
+  tips: i.tips,
+})).sort((a, b) => a.name.localeCompare(b.name));
 
-export function getIssuers(): Issuer[] {
-  return all("SELECT * FROM issuers ORDER BY name").map(toIssuer);
-}
+const programs: Program[] = PROGRAMS.map((p) => ({
+  id: p.id,
+  name: p.name,
+  short_name: p.short,
+  kind: p.kind,
+  cpp: p.cpp,
+  transferable: p.transferable,
+  description: p.description,
+})).sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
 
-export function getIssuerMap(): Map<string, Issuer> {
-  return new Map(getIssuers().map((i) => [i.id, i]));
-}
+const transfers: TransferPartner[] = TRANSFERS.map((t) => ({
+  from_program: t.from,
+  to_program: t.to,
+  ratio: t.ratio,
+  ratio_label: t.label,
+  notes: t.notes ?? null,
+})).sort((a, b) => a.from_program.localeCompare(b.from_program) || b.ratio - a.ratio);
 
-function toProgram(r: Row): Program {
-  return { ...(r as unknown as Program), transferable: bool(r.transferable) };
-}
-
-export function getPrograms(): Program[] {
-  return all("SELECT * FROM programs ORDER BY kind, name").map(toProgram);
-}
-
-export function getProgramMap(): Map<string, Program> {
-  return new Map(getPrograms().map((p) => [p.id, p]));
-}
-
-export function getTransferPartners(): TransferPartner[] {
-  return all("SELECT * FROM transfer_partners ORDER BY from_program, ratio DESC").map(
-    (r) => ({ ...r }) as unknown as TransferPartner
-  );
-}
-
-function toCatalogCard(r: Row): CatalogCard {
+function toCatalogCard(card: CardSeed): CatalogCard {
+  const issuer = ISSUERS.find((i) => i.id === card.issuer)!;
+  const primary = card.bonus.tiers.find((t) => t.spend > 0 && t.from === undefined);
   return {
-    ...(r as unknown as CatalogCard),
-    is_charge: bool(r.is_charge),
-    first_year_waived: bool(r.first_year_waived),
-    bonus_tiers: json(r.bonus_tiers, []),
-    earn_rates: json(r.earn_rates, []),
-    perks: json(r.perks, []),
+    slug: card.slug,
+    name: card.name,
+    issuer_id: card.issuer,
+    network: card.network,
+    tier: card.tier ?? null,
+    kind: card.kind,
+    is_charge: !!card.charge,
+    annual_fee: card.fee,
+    first_year_waived: !!card.feeWaived,
+    fee_note: card.feeNote ?? null,
+    program_id: card.program,
+    bonus_points: card.bonus.tiers.reduce((s, t) => s + t.points, 0),
+    bonus_summary: card.bonus.summary,
+    bonus_tiers: card.bonus.tiers,
+    min_spend: primary?.spend ?? 0,
+    spend_days: primary?.days ?? 0,
+    earn_rates: card.earn,
+    base_rate: card.base,
+    earn_note: card.earnNote ?? null,
+    fx_fee: card.fx,
+    min_personal_income: card.income?.[0] ?? null,
+    min_household_income: card.income?.[1] ?? null,
+    perks: card.perks,
+    best_for: card.bestFor,
+    family: card.family ?? null,
+    aeroplan_tier: card.aeroplanTier ?? null,
+    churn_scope: card.scope ?? issuer.scope,
+    churn_months: card.months !== undefined ? card.months : issuer.months,
+    art_from: card.art[0],
+    art_to: card.art[1],
+    offer_expires: card.expires ?? null,
+    verified_at: CATALOG_VERIFIED_AT,
   };
 }
 
-export function getCatalog(): CatalogCard[] {
-  return all("SELECT * FROM catalog_cards WHERE is_active = 1 ORDER BY name").map(toCatalogCard);
-}
+const catalog: CatalogCard[] = CARDS.map(toCatalogCard).sort((a, b) => a.name.localeCompare(b.name));
+const catalogMap = new Map(catalog.map((c) => [c.slug, c]));
 
-export function getCatalogMap(): Map<string, CatalogCard> {
-  return new Map(getCatalog().map((c) => [c.slug, c]));
-}
-
-export function getCatalogCard(slug: string): CatalogCard | null {
-  const row = one("SELECT * FROM catalog_cards WHERE slug = ? AND is_active = 1", slug);
-  return row ? toCatalogCard(row) : null;
-}
+export const getIssuers = (): Issuer[] => issuers;
+export const getIssuerMap = (): Map<string, Issuer> => new Map(issuers.map((i) => [i.id, i]));
+export const getPrograms = (): Program[] => programs;
+export const getProgramMap = (): Map<string, Program> => new Map(programs.map((p) => [p.id, p]));
+export const getTransferPartners = (): TransferPartner[] => transfers;
+export const getCatalog = (): CatalogCard[] => catalog;
+export const getCatalogMap = (): Map<string, CatalogCard> => catalogMap;
+export const getCatalogCard = (slug: string): CatalogCard | null => catalogMap.get(slug) ?? null;
 
 // ───────────── valuations ─────────────
 
-export function getValuationOverrides(userId: number): Map<string, number> {
-  const rows = all("SELECT program_id, cpp FROM user_valuations WHERE user_id = ?", userId);
-  return new Map(rows.map((r) => [String(r.program_id), Number(r.cpp)]));
+export function getValuationOverrides(_userId?: number): Map<string, number> {
+  return new Map(Object.entries(getState().valuations));
 }
 
 /** Cents-per-point for every program, with the user's overrides applied. */
-export function getValuations(userId: number): Map<string, number> {
-  const values = new Map(getPrograms().map((p) => [p.id, p.cpp]));
+export function getValuations(userId?: number): Map<string, number> {
+  const values = new Map(programs.map((p) => [p.id, p.cpp]));
   getValuationOverrides(userId).forEach((cpp, id) => values.set(id, cpp));
   return values;
 }
 
 // ───────────── user data ─────────────
 
-export function getPlayers(userId: number): Player[] {
-  return all("SELECT id, user_id, name, income FROM players WHERE user_id = ? ORDER BY id", userId).map(
-    (r) => ({ ...r }) as unknown as Player
-  );
+const desc = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
+
+export function getPlayers(_userId?: number): Player[] {
+  return [...getState().players].sort((a, b) => a.id - b.id);
 }
 
-function toUserCard(r: Row): UserCard {
-  return {
-    ...(r as unknown as UserCard),
-    first_year_waived: bool(r.first_year_waived),
-    referral_used: bool(r.referral_used),
-    milestones: json(r.milestones, []),
-  };
+export function getUserCards(_userId?: number): UserCard[] {
+  const key = (c: UserCard) => c.approved_date ?? c.applied_date ?? c.planned_for ?? c.created_at;
+  return [...getState().cards].sort((a, b) => desc(key(a), key(b)) || b.id - a.id);
 }
 
-export function getUserCards(userId: number): UserCard[] {
-  return all(
-    `SELECT * FROM user_cards WHERE user_id = ?
-     ORDER BY COALESCE(approved_date, applied_date, planned_for, created_at) DESC, id DESC`,
-    userId
-  ).map(toUserCard);
+export function getUserCard(_userId: number, id: number): UserCard | null {
+  return getState().cards.find((c) => c.id === id) ?? null;
 }
 
-export function getUserCard(userId: number, id: number): UserCard | null {
-  const row = one("SELECT * FROM user_cards WHERE user_id = ? AND id = ?", userId, id);
-  return row ? toUserCard(row) : null;
+export function getInquiries(_userId?: number): Inquiry[] {
+  return [...getState().inquiries].sort((a, b) => desc(a.date, b.date) || b.id - a.id);
 }
 
-export function getInquiries(userId: number): Inquiry[] {
-  return all("SELECT * FROM inquiries WHERE user_id = ? ORDER BY date DESC, id DESC", userId).map((r) => ({
-    ...(r as unknown as Inquiry),
-    equifax: bool(r.equifax),
-    transunion: bool(r.transunion),
-  }));
+export function getCreditScores(_userId?: number): CreditScore[] {
+  return [...getState().scores].sort((a, b) => -desc(a.date, b.date) || a.id - b.id);
 }
 
-export function getCreditScores(userId: number): CreditScore[] {
-  return all("SELECT * FROM credit_scores WHERE user_id = ? ORDER BY date ASC, id ASC", userId).map(
-    (r) => ({ ...r }) as unknown as CreditScore
-  );
-}
-
-export function getPointBalanceHistory(userId: number): PointBalance[] {
-  return all("SELECT * FROM point_balances WHERE user_id = ? ORDER BY as_of ASC, id ASC", userId).map(
-    (r) => ({ ...r }) as unknown as PointBalance
-  );
+export function getPointBalanceHistory(_userId?: number): PointBalance[] {
+  return [...getState().balances].sort((a, b) => -desc(a.as_of, b.as_of) || a.id - b.id);
 }
 
 /** The most recent balance for each (player, program) pair. */
-export function getLatestBalances(userId: number): PointBalance[] {
+export function getLatestBalances(userId?: number): PointBalance[] {
   const latest = new Map<string, PointBalance>();
   for (const b of getPointBalanceHistory(userId)) latest.set(`${b.player_id}:${b.program_id}`, b);
   return [...latest.values()];
 }
 
-export function getRedemptions(userId: number): Redemption[] {
-  return all("SELECT * FROM redemptions WHERE user_id = ? ORDER BY date DESC, id DESC", userId).map(
-    (r) => ({ ...r }) as unknown as Redemption
-  );
+export function getRedemptions(_userId?: number): Redemption[] {
+  return [...getState().redemptions].sort((a, b) => desc(a.date, b.date) || b.id - a.id);
 }
 
-export function getReferrals(userId: number): Referral[] {
-  return all("SELECT * FROM referrals WHERE user_id = ? ORDER BY date DESC, id DESC", userId).map(
-    (r) => ({ ...r }) as unknown as Referral
-  );
+export function getReferrals(_userId?: number): Referral[] {
+  return [...getState().referrals].sort((a, b) => desc(a.date, b.date) || b.id - a.id);
 }
 
-export function getBankBonuses(userId: number): BankBonus[] {
-  return all(
-    "SELECT * FROM bank_bonuses WHERE user_id = ? ORDER BY closed_date IS NOT NULL, COALESCE(opened_date, created_at) DESC",
-    userId
-  ).map((r) => ({ ...r }) as unknown as BankBonus);
+export function getBankBonuses(_userId?: number): BankBonus[] {
+  return [...getState().bankBonuses].sort(
+    (a, b) => Number(!!a.closed_date) - Number(!!b.closed_date) || desc(a.opened_date ?? "", b.opened_date ?? "") || b.id - a.id
+  );
 }

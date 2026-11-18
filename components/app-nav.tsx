@@ -14,7 +14,6 @@ import {
   GaugeIcon,
   GiftIcon,
   HomeIcon,
-  LogOutIcon,
   MenuIcon,
   SettingsIcon,
   XIcon,
@@ -69,26 +68,21 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-function UserBox({ name, email, logout }: { name: string; email: string; logout: () => Promise<void> }) {
+function UserBox({ name }: { name: string }) {
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-stone-200 bg-white p-3">
+    <Link href="/settings" className="flex items-center gap-3 rounded-xl border border-stone-200 bg-white p-3 hover:bg-stone-50">
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-100 text-sm font-semibold text-brand-800">
-        {name.slice(0, 1).toUpperCase()}
+        {(name || "?").slice(0, 1).toUpperCase()}
       </span>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-stone-900">{name}</p>
-        <p className="truncate text-xs text-stone-500">{email}</p>
+        <p className="truncate text-sm font-medium text-stone-900">{name || "You"}</p>
+        <p className="truncate text-xs text-stone-500">Saved in this browser</p>
       </div>
-      <form action={logout}>
-        <button type="submit" className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-100 hover:text-stone-700" aria-label="Log out" title="Log out">
-          <LogOutIcon size={16} />
-        </button>
-      </form>
-    </div>
+    </Link>
   );
 }
 
-export function AppNav({ name, email, logout }: { name: string; email: string; logout: () => Promise<void> }) {
+export function AppNav({ name }: { name: string }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   useEffect(() => setOpen(false), [pathname]);
@@ -102,7 +96,7 @@ export function AppNav({ name, email, logout }: { name: string; email: string; l
         <div className="mt-8 flex-1 overflow-y-auto">
           <NavList />
         </div>
-        <UserBox name={name} email={email} logout={logout} />
+        <UserBox name={name} />
       </aside>
 
       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-stone-200 bg-paper/95 px-4 py-3 backdrop-blur lg:hidden">
@@ -131,7 +125,7 @@ export function AppNav({ name, email, logout }: { name: string; email: string; l
             <div className="mt-4 flex-1 overflow-y-auto">
               <NavList onNavigate={() => setOpen(false)} />
             </div>
-            <UserBox name={name} email={email} logout={logout} />
+            <UserBox name={name} />
           </div>
         </div>
       )}
