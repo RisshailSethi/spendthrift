@@ -1,7 +1,7 @@
 import type { BonusTier, CategoryKey, EarnRate } from "./seed/cards";
-import type { ProgramKind, RuleScope } from "./seed/reference";
+import type { ClockStart, ProgramKind, RuleConfidence, RuleScope, VelocityRule } from "./seed/reference";
 
-export type { BonusTier, CategoryKey, EarnRate, ProgramKind, RuleScope };
+export type { BonusTier, CategoryKey, ClockStart, EarnRate, ProgramKind, RuleConfidence, RuleScope, VelocityRule };
 
 export type Network = "visa" | "mastercard" | "amex";
 export type CardKind = "personal" | "business";
@@ -17,6 +17,12 @@ export interface Issuer {
   rule_months: number | null;
   rule_summary: string;
   tips: string[];
+  clock_starts: ClockStart;
+  counts_product_switch: boolean;
+  household_scope: boolean;
+  source_url: string | null;
+  last_verified: string | null;
+  confidence: RuleConfidence;
 }
 
 export interface Program {
