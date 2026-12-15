@@ -228,7 +228,6 @@ export function planNextCards(input: PlannerInput): Plan {
         perMonth,
         months: schedule.length,
         why: [
-          `${money(value)} first-year value.`,
           schedule.length
             ? `Needs about ${money(Math.ceil(perMonth))}/month for ${schedule.length} ${schedule.length === 1 ? "month" : "months"}; you'd have about ${money(Math.max(0, Math.floor(free)))}/month free before this card.`
             : "No minimum spend.",

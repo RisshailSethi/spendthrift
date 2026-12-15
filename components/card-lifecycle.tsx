@@ -11,7 +11,7 @@ import { Badge, Card } from "./ui";
 export function CardLifecycle({ card, catalog, today }: { card: UserCard; catalog: Map<string, CatalogCard>; today: string }) {
   const name = (slug: string | null) => (slug ? catalog.get(slug)?.name ?? slug : "a card not in the catalog");
   const switchTargets = [...catalog.values()]
-    .filter((c) => c.issuer_id === card.issuer_id && c.slug !== card.catalog_slug)
+    .filter((c) => c.issuer_id === card.issuer_id && c.kind === card.kind && c.slug !== card.catalog_slug)
     .sort((a, b) => a.name.localeCompare(b.name));
   const canAct = card.status === "active";
 
