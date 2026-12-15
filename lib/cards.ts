@@ -74,7 +74,8 @@ export function buildCardView(card: UserCard, ctx: ViewContext): CardView {
       ctx.catalog,
       player ?? null,
       householdIncome(ctx.players),
-      ctx.today
+      ctx.today,
+      { inquiries: ctx.inquiries.filter((i) => i.player_id === card.player_id) }
     );
   }
   return {

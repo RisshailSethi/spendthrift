@@ -2,15 +2,20 @@
 import { CATEGORIES } from "./categories";
 import { addDays, addMonths, addYears, daysBetween, formatDate, formatMonth, maxDate } from "./dates";
 import { money } from "./format";
+import { VELOCITY_RULES } from "./seed/reference";
 import type {
   CatalogCard,
   CategoryKey,
+  ClockStart,
+  Inquiry,
   Issuer,
   Milestone,
   Player,
   Program,
+  RuleConfidence,
   SpendEntry,
   UserCard,
+  VelocityRule,
 } from "./types";
 
 // ───────────── spend log ─────────────
@@ -283,6 +288,15 @@ export interface Eligibility {
   detail: string;
   eligibleFrom: string | null;
   cautions: string[];
+  /** The issuer rule applied (issuer id), or null when the issuer is unknown. */
+  ruleId: string | null;
+  /** Which date the rule's waiting period counts from. */
+  clockStarts: ClockStart;
+  /** The date the waiting period was counted from, when one applied. */
+  clockStart: string | null;
+  confidence: RuleConfidence;
+  sourceUrl: string | null;
+  lastVerified: string | null;
 }
 
 const AEROPLAN_TIERS: Record<string, string> = {
@@ -292,6 +306,115 @@ const AEROPLAN_TIERS: Record<string, string> = {
   business: "business",
 };
 
+/**
+ * One stretch of time a card account spent as one product. A card with no
+ * product switches has a single period covering the whole account.
+ */
+export interface ProductPeriod {
+  card: UserCard;
+  slug: string | null;
+  issuer_id: string | null;
+  /** True for the product the account was opened as. */
+  original: boolean;
+  /** Approval date for the original product; the switch date otherwise. */
+  start: string | null;
+  /** Switch-away date, or the account's closing date for the last period. */
+  end: string | null;
+  /** Whether the account still holds this product. */
+  current: boolean;
+}
+
+export function productPeriods(card: UserCard): ProductPeriod[] {
+  const changes = [...(card.product_changes ?? [])].sort((a, b) => a.date.localeCompare(b.date));
+  const slugs = changes.length ? [changes[0].from_slug, ...changes.map((c) => c.to_slug)] : [card.catalog_slug];
+  return slugs.map((slug, i) => {
+    const last = i === slugs.length - 1;
+    return {
+      card,
+      slug,
+      issuer_id: card.issuer_id,
+      original: i === 0,
+      start: i === 0 ? card.approved_date : changes[i - 1].date,
+      end: last ? card.closed_date : changes[i].date,
+      current: last && (card.status === "active" || card.status === "pending"),
+    };
+  });
+}
+
+/** The date a period starts the rule's clock, or null if it has none. */
+function clockDate(p: ProductPeriod, clock: ClockStart, countsSwitch: boolean): string | null {
+  const opened = p.original ? p.start : countsSwitch ? p.start : null;
+  // A switch away only counts as a closure when switches count; a real closure always does.
+  const closedBySwitch = !p.current && p.end !== null && p.end !== p.card.closed_date;
+  const closed = p.current ? null : closedBySwitch && !countsSwitch ? null : p.end;
+  const bonus = p.original ? p.card.bonus_received_date : null;
+  switch (clock) {
+    case "approval":
+      return opened;
+    case "closure":
+      return closed ?? opened;
+    case "bonus_received":
+      return bonus ?? opened;
+    case "latest_of_any":
+    default:
+      return maxDate(opened, closed, bonus);
+  }
+}
+
+export interface VelocityHit {
+  rule: VelocityRule;
+  count: number;
+  message: string;
+}
+
+/**
+ * Velocity rules that would be hit by applying on `date`. Counts cards applied
+ * for or approved within each rule's window (plus `extra` planned
+ * applications) and hard inquiries that aren't linked to a card, where the
+ * lender matches the issuer.
+ */
+export function velocityHits(
+  issuerId: string,
+  issuer: Pick<Issuer, "name" | "short_name"> | undefined,
+  playerCards: Pick<UserCard, "issuer_id" | "approved_date" | "applied_date">[],
+  inquiries: Pick<Inquiry, "lender" | "date" | "user_card_id">[],
+  date: string,
+  rules: VelocityRule[],
+  extra: { issuer_id: string; date: string }[] = []
+): VelocityHit[] {
+  const hits: VelocityHit[] = [];
+  for (const rule of rules) {
+    if (rule.issuer_id !== "all" && rule.issuer_id !== issuerId) continue;
+    const since = addMonths(date, -rule.window_months);
+    const inWindow = (d: string | null | undefined) => !!d && d > since && d <= date;
+    const matchesIssuer = (id: string | null) => rule.issuer_id === "all" || id === rule.issuer_id;
+    const names = [issuer?.name, issuer?.short_name].filter((n): n is string => !!n).map((n) => n.toLowerCase());
+    const lenderMatches = (lender: string) =>
+      rule.issuer_id === "all" || names.some((n) => lender.toLowerCase().includes(n)) || lender.toLowerCase() === rule.issuer_id;
+    const count =
+      playerCards.filter((c) => matchesIssuer(c.issuer_id) && inWindow(c.approved_date ?? c.applied_date)).length +
+      extra.filter((e) => matchesIssuer(e.issuer_id) && inWindow(e.date)).length +
+      inquiries.filter((i) => i.user_card_id === null && inWindow(i.date) && lenderMatches(i.lender)).length;
+    if (count >= rule.max_applications) {
+      hits.push({
+        rule,
+        count,
+        message: rule.message
+          .replace("{count}", String(count))
+          .replace("{issuer}", issuer?.short_name ?? rule.issuer_id)
+          .replace("{months}", String(rule.window_months)),
+      });
+    }
+  }
+  return hits;
+}
+
+export interface EligibilityOptions {
+  /** The player's hard inquiries, for velocity rules. */
+  inquiries?: Inquiry[];
+  velocityRules?: VelocityRule[];
+}
+
 export function eligibilityFor(
   cc: CatalogCard,
   issuer: Issuer | undefined,
@@ -299,19 +422,34 @@ export function eligibilityFor(
   catalog: Map<string, CatalogCard>,
   player: Player | null,
   householdIncome: number | null,
-  today: string
+  today: string,
+  options: EligibilityOptions = {}
 ): Eligibility {
   const scope = cc.churn_scope;
   const months = cc.churn_months;
   const issuerName = issuer?.short_name ?? "This issuer";
+  const clockStarts: ClockStart = issuer?.clock_starts ?? "latest_of_any";
+  const countsSwitch = issuer?.counts_product_switch ?? false;
+  const ruleInfo = {
+    ruleId: issuer?.id ?? null,
+    clockStarts,
+    confidence: issuer?.confidence ?? ("unverified" as RuleConfidence),
+    sourceUrl: issuer?.source_url ?? null,
+    lastVerified: issuer?.last_verified ?? null,
+  };
   const history = playerCards.filter((c) => c.status === "active" || c.status === "pending" || c.status === "closed");
 
-  const matches = history.filter((c) => {
-    if (c.catalog_slug === cc.slug) return true;
-    if (scope === "family" && cc.family && c.catalog_slug) return catalog.get(c.catalog_slug)?.family === cc.family;
-    if (scope === "issuer") return c.issuer_id === cc.issuer_id;
+  const periodMatches = (p: ProductPeriod) => {
+    if (p.slug === cc.slug) return true;
+    if (scope === "family" && cc.family && p.slug) return catalog.get(p.slug)?.family === cc.family;
+    if (scope === "issuer") return p.issuer_id === cc.issuer_id;
     return false;
-  });
+  };
+  // Products you switched into only count toward the rule when the issuer counts switches,
+  // except that holding the card right now always counts.
+  const matches = history
+    .flatMap(productPeriods)
+    .filter((p) => periodMatches(p) && (p.original || countsSwitch || p.current));
 
   const cautions: string[] = [];
 
@@ -338,16 +476,13 @@ export function eligibilityFor(
     }
   }
 
-  if (cc.issuer_id === "bmo") {
-    const recentBmo = playerCards.filter(
-      (c) => c.issuer_id === "bmo" && (c.approved_date ?? c.applied_date) && daysBetween((c.approved_date ?? c.applied_date)!, today) < 365
-    ).length;
-    if (recentBmo >= 2) cautions.push(`BMO may decline you: you've opened ${recentBmo} BMO cards in the past 12 months.`);
+  for (const hit of velocityHits(cc.issuer_id, issuer, playerCards, options.inquiries ?? [], today, options.velocityRules ?? VELOCITY_RULES)) {
+    cautions.push(hit.message);
   }
 
-  const held = matches.find((c) => c.status === "active" || c.status === "pending");
+  const held = matches.find((p) => p.current);
   if (held) {
-    const same = held.catalog_slug === cc.slug;
+    const same = held.slug === cc.slug;
     return {
       state: "held",
       label: same ? "You have this card" : "Related card open",
@@ -357,9 +492,11 @@ export function eligibilityFor(
           : months
             ? `Close it and wait about ${months} months before applying again.`
             : "You can't earn the bonus while you hold the card."
-        : `You hold the ${held.name}. ${issuerName}'s rule counts the whole ${scope === "issuer" ? "bank" : "card family"}.`,
+        : `You hold the ${held.card.name}. ${issuerName}'s rule counts the whole ${scope === "issuer" ? "bank" : "card family"}.`,
       eligibleFrom: null,
       cautions,
+      ...ruleInfo,
+      clockStart: null,
     };
   }
 
@@ -370,19 +507,23 @@ export function eligibilityFor(
       detail: `${issuerName} welcome bonuses are generally once per card, per lifetime.`,
       eligibleFrom: null,
       cautions,
+      ...ruleInfo,
+      clockStart: null,
     };
   }
 
-  const last = maxDate(...matches.flatMap((c) => [c.approved_date, c.closed_date, c.bonus_received_date]));
+  const last = maxDate(...matches.map((p) => clockDate(p, clockStarts, countsSwitch)));
   if (last && months) {
     const eligibleFrom = addMonths(last, months);
     if (scope !== "none" && eligibleFrom > today) {
       return {
         state: "cooldown",
         label: `Eligible ${formatMonth(eligibleFrom)}`,
-        detail: `${issuerName}'s ${months}-month rule: your last ${scope === "card" ? "one of these" : scope === "family" ? "card in this family" : `${issuerName} card`} was active on ${formatDate(last)}.`,
+        detail: `${issuerName}'s ${months}-month rule counts from ${CLOCK_LABEL[clockStarts]}: your last ${scope === "card" ? "one of these" : scope === "family" ? "card in this family" : `${issuerName} card`} ${CLOCK_EVENT[clockStarts]} ${formatDate(last)}.`,
         eligibleFrom,
         cautions,
+        ...ruleInfo,
+        clockStart: last,
       };
     }
     if (scope === "none" && eligibleFrom > today) {
@@ -394,6 +535,8 @@ export function eligibilityFor(
       detail: scope === "none" ? `You've had this card before. ${issuer?.rule_summary ?? ""}` : "Your waiting period has passed.",
       eligibleFrom,
       cautions,
+      ...ruleInfo,
+      clockStart: last,
     };
   }
 
@@ -403,8 +546,30 @@ export function eligibilityFor(
     detail: matches.length ? "You've held this card before." : "You haven't held this card.",
     eligibleFrom: null,
     cautions,
+    ...ruleInfo,
+    clockStart: null,
   };
 }
+
+const CLOCK_LABEL: Record<ClockStart, string> = {
+  approval: "approval",
+  closure: "closing",
+  bonus_received: "when the bonus posted",
+  latest_of_any: "the latest of approval, closing or bonus",
+};
+
+const CLOCK_EVENT: Record<ClockStart, string> = {
+  approval: "was approved on",
+  closure: "was closed on",
+  bonus_received: "earned its bonus on",
+  latest_of_any: "was active on",
+};
+
+export const CONFIDENCE_LABEL: Record<RuleConfidence, string> = {
+  confirmed: "Confirmed in the issuer's terms",
+  reported: "Reported by other churners",
+  unverified: "Not yet verified",
+};
 
 export function householdIncome(players: Player[]): number | null {
   const known = players.filter((p) => p.income != null);

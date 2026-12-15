@@ -22,11 +22,14 @@ export default function ExploreView() {
   const player = ctx.players.find((p) => p.id === Number(searchParams.player)) ?? ctx.players[0] ?? null;
   const playerCards = ctx.allCards.filter((c) => c.player_id === player?.id);
   const household = householdIncome(ctx.players);
+  const playerInquiries = ctx.inquiries.filter((i) => i.player_id === player?.id);
   const catalog = [...ctx.catalog.values()];
 
   const cards: ExploreCard[] = catalog.map((c) => {
     const program = ctx.programs.get(c.program_id);
-    const elig = eligibilityFor(c, ctx.issuers.get(c.issuer_id), playerCards, ctx.catalog, player, household, ctx.today);
+    const elig = eligibilityFor(c, ctx.issuers.get(c.issuer_id), playerCards, ctx.catalog, player, household, ctx.today, {
+      inquiries: playerInquiries,
+    });
     return {
       slug: c.slug,
       name: c.name,
