@@ -28,7 +28,7 @@ export function SpendUpdater({ cardId, current, action }: { cardId: number; curr
         <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-stone-400">$</span>
         <input
           key={mode}
-          name={mode === "add" ? "add_spend" : "spend_progress"}
+          name={mode === "add" ? "add_spend" : "spend_total"}
           type="number"
           step="any"
           min={mode === "set" ? 0 : undefined}

@@ -84,6 +84,8 @@ export interface Player {
   user_id: number;
   name: string;
   income: number | null;
+  /** Typical monthly card spend, used by the next-card planner. Optional. */
+  monthly_spend: number | null;
 }
 
 export type MilestoneStatus = "pending" | "posted" | "missed";
@@ -125,19 +127,44 @@ export interface UserCard {
   statement_day: number | null;
   fx_fee: number | null;
   milestones: Milestone[];
-  spend_progress: number;
   bonus_received_date: string | null;
   bonus_value_override: number | null;
   referral_used: boolean;
   application_source: string | null;
-  retention_offers: string | null;
-  product_change: string | null;
+  retention_offers: RetentionOffer[];
+  /** Product switches, oldest first. `catalog_slug` is always the current product. */
+  product_changes: ProductChange[];
   denial_reason: string | null;
   nexus_credit_used: string | null;
   last_used_date: string | null;
   notes: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export type SpendSource = "manual" | "csv";
+
+/** One purchase (or adjustment) counted toward a card's welcome bonus. */
+export interface SpendEntry {
+  id: number;
+  user_card_id: number;
+  date: string;
+  amount: number;
+  note: string | null;
+  source: SpendSource;
+}
+
+export interface RetentionOffer {
+  date: string;
+  offer: string;
+  accepted: boolean;
+}
+
+export interface ProductChange {
+  date: string;
+  /** Catalog slug before the switch (null for a card that wasn't in the catalog). */
+  from_slug: string | null;
+  to_slug: string;
 }
 
 export interface Inquiry {

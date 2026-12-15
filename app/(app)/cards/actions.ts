@@ -3,8 +3,8 @@ import { getCatalogCard, getIssuerMap, getPlayers, getUserCard } from "@/lib/dat
 import { todayISO } from "@/lib/dates";
 import { bool, date, id, int, month, num, parseMilestones, str } from "@/lib/form";
 import { cardHref, navigate } from "@/lib/nav";
-import { mutate, newId, nowStamp } from "@/lib/store";
-import type { ActionState, CardStatus, Milestone, Network, UserCard } from "@/lib/types";
+import { getState, mutate, newId, nowStamp } from "@/lib/store";
+import type { ActionState, CardStatus, Milestone, Network, SpendEntry, UserCard } from "@/lib/types";
 
 const STATUSES: CardStatus[] = ["planned", "pending", "active", "closed", "denied"];
 
@@ -60,7 +60,7 @@ export async function saveCard(_prev: ActionState, fd: FormData): Promise<Action
   if (statementDay !== null && (statementDay < 1 || statementDay > 31)) return { error: "Statement day must be between 1 and 31." };
   const network = str(fd, "network");
 
-  const fields: Omit<UserCard, "id" | "user_id" | "created_at" | "updated_at"> = {
+  const fields: Omit<UserCard, "id" | "user_id" | "created_at" | "updated_at" | "retention_offers" | "product_changes"> = {
     player_id: ownedPlayer(id(fd, "player_id")),
     catalog_slug: catalog?.slug ?? null,
     name,
@@ -80,13 +80,10 @@ export async function saveCard(_prev: ActionState, fd: FormData): Promise<Action
     statement_day: statementDay,
     fx_fee: num(fd, "fx_fee"),
     milestones,
-    spend_progress: Math.max(0, num(fd, "spend_progress") ?? 0),
     bonus_received_date: bonusReceived(milestones, date(fd, "bonus_received_date")),
     bonus_value_override: num(fd, "bonus_value_override"),
     referral_used: bool(fd, "referral_used"),
     application_source: str(fd, "application_source", 200),
-    retention_offers: str(fd, "retention_offers"),
-    product_change: str(fd, "product_change", 200),
     denial_reason: status === "denied" ? str(fd, "denial_reason", 500) : null,
     nexus_credit_used: date(fd, "nexus_credit_used"),
     last_used_date: date(fd, "last_used_date"),
@@ -101,7 +98,26 @@ export async function saveCard(_prev: ActionState, fd: FormData): Promise<Action
       return;
     }
     savedId = newId(d);
-    d.cards.push({ ...fields, id: savedId, user_id: 1, created_at: nowStamp(), updated_at: nowStamp() });
+    d.cards.push({
+      ...fields,
+      retention_offers: [],
+      product_changes: [],
+      id: savedId,
+      user_id: 1,
+      created_at: nowStamp(),
+      updated_at: nowStamp(),
+    });
+    const opening = num(fd, "opening_spend");
+    if (opening && opening > 0) {
+      d.spend.push({
+        id: newId(d),
+        user_card_id: savedId,
+        date: fields.approved_date ?? applied ?? todayISO(),
+        amount: Math.round(opening * 100) / 100,
+        note: "Opening balance",
+        source: "manual",
+      });
+    }
     const inquiry = str(fd, "log_inquiry");
     if (inquiry && inquiry !== "none" && status !== "planned") {
       d.inquiries.push({
@@ -122,16 +138,103 @@ export async function saveCard(_prev: ActionState, fd: FormData): Promise<Action
   return { ok: true };
 }
 
+const round = (n: number) => Math.round(n * 100) / 100;
+
+function cardSpent(cardId: number): number {
+  return round(getState().spend.filter((e) => e.user_card_id === cardId).reduce((s, e) => s + e.amount, 0));
+}
+
+/** "Add spend" logs a purchase; "Set total" logs an adjustment for the difference. */
 export async function updateSpend(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const cardId = id(fd, "card_id");
-  const amount = num(fd, "spend_progress");
+  const total = num(fd, "spend_total");
   const add = num(fd, "add_spend");
   if (!cardId) return { error: "Missing card." };
   const card = getUserCard(1, cardId);
   if (!card) return { error: "That card no longer exists." };
-  const next = add !== null ? card.spend_progress + add : amount;
-  if (next === null || next < 0) return { error: "Enter an amount of $0 or more." };
-  updateCard(cardId, { spend_progress: Math.round(next * 100) / 100 });
+  const current = cardSpent(cardId);
+  if (add === null && (total === null || total < 0)) return { error: "Enter an amount of $0 or more." };
+  const amount = add !== null ? round(add) : round(total! - current);
+  if (amount === 0) return { ok: true };
+  if (current + amount < 0) return { error: "That would take your total spend below $0." };
+  addSpendEntries(cardId, [
+    {
+      date: date(fd, "date") ?? todayISO(),
+      amount,
+      note: str(fd, "note", 200) ?? (add !== null ? null : `Adjusted total to ${total}`),
+      source: "manual",
+    },
+  ]);
+  return { ok: true };
+}
+
+export function addSpendEntries(cardId: number, entries: Omit<SpendEntry, "id" | "user_card_id">[]) {
+  mutate((d) => {
+    for (const e of entries) d.spend.push({ ...e, amount: round(e.amount), id: newId(d), user_card_id: cardId });
+    const card = d.cards.find((c) => c.id === cardId);
+    if (card) card.updated_at = nowStamp();
+  });
+}
+
+export async function deleteSpendEntry(fd: FormData) {
+  const entryId = id(fd, "entry_id");
+  if (!entryId) return;
+  mutate((d) => {
+    d.spend = d.spend.filter((e) => e.id !== entryId);
+  });
+}
+
+export async function addRetentionOffer(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const cardId = id(fd, "card_id");
+  const when = date(fd, "date");
+  const offer = str(fd, "offer", 300);
+  if (!cardId || !when || !offer) return { error: "Add the date and what was offered." };
+  const card = getUserCard(1, cardId);
+  if (!card) return { error: "That card no longer exists." };
+  const retention_offers = [...card.retention_offers, { date: when, offer, accepted: bool(fd, "accepted") }].sort((a, b) =>
+    a.date.localeCompare(b.date)
+  );
+  updateCard(cardId, { retention_offers });
+  return { ok: true };
+}
+
+export async function removeRetentionOffer(fd: FormData) {
+  const cardId = id(fd, "card_id");
+  const index = int(fd, "index");
+  const card = cardId ? getUserCard(1, cardId) : null;
+  if (!card || index === null) return;
+  updateCard(card.id, { retention_offers: card.retention_offers.filter((_, i) => i !== index) });
+}
+
+/**
+ * Product switch: the account (and its approval date) carries on as the new
+ * product. The card's catalog details move to the new card and the switch is
+ * kept in `product_changes` for the eligibility rules.
+ */
+export async function switchProduct(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const cardId = id(fd, "card_id");
+  const when = date(fd, "date");
+  const slug = str(fd, "to_slug");
+  const target = slug ? getCatalogCard(slug) : null;
+  if (!cardId || !when || !target) return { error: "Choose the new card and the date of the switch." };
+  const card = getUserCard(1, cardId);
+  if (!card) return { error: "That card no longer exists." };
+  if (target.slug === card.catalog_slug) return { error: "That's the card you already have." };
+  if (card.approved_date && when < card.approved_date) return { error: "The switch can't be before the approval date." };
+  const issuer = getIssuerMap().get(target.issuer_id);
+  updateCard(cardId, {
+    product_changes: [...card.product_changes, { date: when, from_slug: card.catalog_slug, to_slug: target.slug }],
+    catalog_slug: target.slug,
+    name: target.name,
+    issuer_id: target.issuer_id,
+    issuer_name: issuer?.name ?? card.issuer_name,
+    network: target.network,
+    kind: target.kind,
+    program_id: target.program_id,
+    annual_fee: target.annual_fee,
+    first_year_waived: false,
+    fx_fee: target.fx_fee,
+  });
   return { ok: true };
 }
 
@@ -157,7 +260,7 @@ export async function approveCard(_prev: ActionState, fd: FormData): Promise<Act
   if (!card) return { error: "That card no longer exists." };
   let milestones = card.milestones;
   const catalog = card.catalog_slug ? getCatalogCard(card.catalog_slug) : null;
-  if (catalog && card.spend_progress === 0 && milestones.every((m) => m.status === "pending")) {
+  if (catalog && cardSpent(cardId) === 0 && milestones.every((m) => m.status === "pending")) {
     milestones = milestonesFromCatalog(catalog, approved);
   }
   updateCard(cardId, {
@@ -177,7 +280,7 @@ export async function closeCard(_prev: ActionState, fd: FormData): Promise<Actio
   const card = getUserCard(1, cardId);
   if (!card) return { error: "That card no longer exists." };
   if (card.approved_date && closed < card.approved_date) return { error: "The closing date can't be before the approval date." };
-  updateCard(cardId, { status: "closed", closed_date: closed, product_change: str(fd, "product_change", 200) ?? card.product_change });
+  updateCard(cardId, { status: "closed", closed_date: closed });
   return { ok: true };
 }
 
@@ -187,6 +290,7 @@ export async function deleteCard(fd: FormData) {
   navigate("/cards");
   mutate((d) => {
     d.cards = d.cards.filter((c) => c.id !== cardId);
+    d.spend = d.spend.filter((e) => e.user_card_id !== cardId);
     for (const list of [d.inquiries, d.referrals]) list.forEach((x) => x.user_card_id === cardId && (x.user_card_id = null));
   });
 }
@@ -222,13 +326,12 @@ export async function planCard(fd: FormData) {
       statement_day: null,
       fx_fee: catalog.fx_fee,
       milestones: milestonesFromCatalog(catalog, null),
-      spend_progress: 0,
       bonus_received_date: null,
       bonus_value_override: null,
       referral_used: false,
       application_source: null,
-      retention_offers: null,
-      product_change: null,
+      retention_offers: [],
+      product_changes: [],
       denial_reason: null,
       nexus_credit_used: null,
       last_used_date: null,

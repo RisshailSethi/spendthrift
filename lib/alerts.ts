@@ -67,7 +67,9 @@ export function buildAlerts(views: CardView[], bankBonuses: BankBonus[], today: 
           tone: "green",
           title: `${programAmount(m.points, program)} should post on ${card.name}`,
           detail: m.windowed
-            ? m.spend > 0
+            ? m.spend > 0 && m.remaining <= 0
+              ? "You've logged the spend for this window. Mark the points posted when they arrive."
+              : m.spend > 0
               ? "The bonus window has closed. If you made the qualifying spend, mark the points posted when they arrive — otherwise mark it missed."
               : "This part of the bonus posts automatically. Mark it posted when it arrives."
             : "You've met the spend. Points usually post within one or two statements — mark them posted when they arrive.",

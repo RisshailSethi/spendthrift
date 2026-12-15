@@ -5,15 +5,16 @@ import {
   cardAgeYears,
   cardBonusValue,
   eligibilityFor,
+  entriesFor,
   householdIncome,
   nextFee,
   type BonusSummary,
   type Eligibility,
   type FeeInfo,
 } from "./calc";
-import { getCatalogMap, getIssuerMap, getPlayers, getProgramMap, getUserCards, getValuations } from "./data";
+import { getCatalogMap, getInquiries, getIssuerMap, getPlayers, getProgramMap, getSpendEntries, getUserCards, getValuations } from "./data";
 import { todayISO } from "./dates";
-import type { CatalogCard, Issuer, Player, Program, UserCard } from "./types";
+import type { CatalogCard, Inquiry, Issuer, Player, Program, SpendEntry, UserCard } from "./types";
 
 export function loadViewContext(userId: number): ViewContext {
   return {
@@ -23,6 +24,8 @@ export function loadViewContext(userId: number): ViewContext {
     players: getPlayers(userId),
     vals: getValuations(userId),
     allCards: getUserCards(userId),
+    spend: getSpendEntries(),
+    inquiries: getInquiries(userId),
     today: todayISO(),
   };
 }
@@ -34,6 +37,8 @@ export interface CardView {
   issuer: Issuer | undefined;
   player: Player | undefined;
   art: [string, string];
+  /** This card's spend entries, oldest first. */
+  entries: SpendEntry[];
   bonus: BonusSummary;
   fee: FeeInfo | null;
   ageYears: number | null;
@@ -49,6 +54,8 @@ export interface ViewContext {
   players: Player[];
   vals: Map<string, number>;
   allCards: UserCard[];
+  spend: SpendEntry[];
+  inquiries: Inquiry[];
   today: string;
 }
 
@@ -56,6 +63,7 @@ export function buildCardView(card: UserCard, ctx: ViewContext): CardView {
   const catalog = card.catalog_slug ? ctx.catalog.get(card.catalog_slug) : undefined;
   const player = ctx.players.find((p) => p.id === card.player_id);
   const issuer = card.issuer_id ? ctx.issuers.get(card.issuer_id) : undefined;
+  const entries = entriesFor(ctx.spend, card.id);
   let againEligibility: Eligibility | null = null;
   if (card.status === "closed" && catalog) {
     const playerCards = ctx.allCards.filter((c) => c.player_id === card.player_id);
@@ -76,10 +84,11 @@ export function buildCardView(card: UserCard, ctx: ViewContext): CardView {
     issuer,
     player,
     art: artFor(catalog, card.issuer_id),
-    bonus: bonusSummary(card, ctx.today),
+    entries,
+    bonus: bonusSummary(card, entries, ctx.today),
     fee: nextFee(card, ctx.today),
     ageYears: cardAgeYears(card, ctx.today),
-    value: cardBonusValue(card, ctx.vals, ctx.today),
+    value: cardBonusValue(card, entries, ctx.vals, ctx.today),
     againEligibility,
   };
 }

@@ -17,7 +17,15 @@ function milestoneDetail(m: MilestoneView): string {
     if (m.state === "scheduled" && m.opens) parts.push(`opens ${relativeDays(daysUntil(m.opens))}`);
     if (m.state === "scheduled" && !m.opens) parts.push("dates set once you're approved");
     if (m.state === "window" && m.daysLeft !== null) parts.push(`window open, ${relativeDays(m.daysLeft)} to go`);
-    if (m.state === "awaiting") parts.push(m.spend > 0 ? "if you made the qualifying spend, points should post soon" : "waiting for points");
+    if (m.state === "window" && m.spend > 1) parts.push(`${money(m.spent)} logged in the window`);
+    if (m.state === "awaiting")
+      parts.push(
+        m.spend === 0
+          ? "waiting for points"
+          : m.remaining <= 0
+            ? "window spend met, points should post soon"
+            : "if you made the qualifying spend, points should post soon"
+      );
   } else if (m.state !== "posted" && m.state !== "missed") {
     const by = m.deadline ? ` by ${formatDate(m.deadline)}` : "";
     parts.push(m.spend > 0 ? `Spend ${money(m.spend)} total${by}` : `Make your first purchase${by}`);
@@ -56,7 +64,7 @@ export function BonusProgress({ view, detailed = false }: { view: CardView; deta
   const { card, bonus, program } = view;
   if (!bonus.hasBonus) return null;
   const finalTarget = bonus.finalTarget;
-  const pct = finalTarget > 0 ? (card.spend_progress / finalTarget) * 100 : 100;
+  const pct = finalTarget > 0 ? (bonus.spent / finalTarget) * 100 : 100;
   const markers =
     finalTarget > 0
       ? bonus.milestones.filter((m) => !m.windowed && m.spend > 0 && m.spend < finalTarget).map((m) => (m.spend / finalTarget) * 100)
@@ -86,7 +94,7 @@ export function BonusProgress({ view, detailed = false }: { view: CardView; deta
           <ProgressBar value={pct} tone={tone} markers={markers} label="Welcome bonus spend progress" />
           <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-stone-500">
             <span>
-              <span className="font-medium text-stone-800">{money(card.spend_progress)}</span> of {money(finalTarget)} spent
+              <span className="font-medium text-stone-800">{money(bonus.spent)}</span> of {money(finalTarget)} spent
             </span>
             {bonus.active && (
               <span>
@@ -167,7 +175,7 @@ export function BonusProgress({ view, detailed = false }: { view: CardView; deta
         </ul>
       )}
 
-      {showUpdater && <SpendUpdater cardId={card.id} current={card.spend_progress} action={updateSpend} />}
+      {showUpdater && <SpendUpdater cardId={card.id} current={bonus.spent} action={updateSpend} />}
     </div>
   );
 }

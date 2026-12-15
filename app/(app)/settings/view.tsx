@@ -77,7 +77,7 @@ export default function SettingsView() {
       <Card className="mt-5">
         <CardHeader
           title="Household"
-          description="Track a partner's cards as a second player. Incomes are used to check Visa Infinite and World Elite requirements."
+          description="Track a partner's cards as a second player. Incomes are used to check Visa Infinite and World Elite requirements; monthly spend powers the next-card planner."
           action={
             <ModalForm label="Add person" title="Add a household member" action={savePlayer} size="sm" submitLabel="Add">
               <div>
@@ -88,6 +88,11 @@ export default function SettingsView() {
                 <label className="label" htmlFor="pl-new-income">Annual personal income ($)</label>
                 <input id="pl-new-income" name="income" type="number" min={0} step={1000} className="input" />
                 <p className="hint">Optional. Only used for income-requirement checks.</p>
+              </div>
+              <div>
+                <label className="label" htmlFor="pl-new-spend">Typical monthly card spend ($)</label>
+                <input id="pl-new-spend" name="monthly_spend" type="number" min={0} step={100} className="input" />
+                <p className="hint">Optional. The next-card planner uses it to fit minimum spends.</p>
               </div>
             </ModalForm>
           }
@@ -104,6 +109,10 @@ export default function SettingsView() {
                 <div className="sm:w-56">
                   <label className="label" htmlFor={`pl-${p.id}-income`}>Personal income ($/yr)</label>
                   <input id={`pl-${p.id}-income`} name="income" type="number" min={0} step={1000} defaultValue={p.income ?? ""} placeholder="Optional" className="input" />
+                </div>
+                <div className="sm:w-48">
+                  <label className="label" htmlFor={`pl-${p.id}-spend`}>Monthly card spend ($)</label>
+                  <input id={`pl-${p.id}-spend`} name="monthly_spend" type="number" min={0} step={100} defaultValue={p.monthly_spend ?? ""} placeholder="Optional" className="input" />
                 </div>
                 <SubmitButton variant="secondary">Save</SubmitButton>
               </ActionForm>

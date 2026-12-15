@@ -9,8 +9,27 @@ import type {
   Milestone,
   Player,
   Program,
+  SpendEntry,
   UserCard,
 } from "./types";
+
+// ───────────── spend log ─────────────
+
+const cents = (n: number) => Math.round(n * 100) / 100;
+
+/** Entries for one card, oldest first. */
+export function entriesFor(entries: SpendEntry[], cardId: number): SpendEntry[] {
+  return entries
+    .filter((e) => e.user_card_id === cardId)
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id));
+}
+
+/** Sum of entries, optionally only those dated within [from, to] (inclusive; either end may be open). */
+export function spendTotal(entries: SpendEntry[], from?: string | null, to?: string | null): number {
+  return cents(
+    entries.filter((e) => (!from || e.date >= from) && (!to || e.date <= to)).reduce((s, e) => s + (Number(e.amount) || 0), 0)
+  );
+}
 
 // ───────────── welcome bonus milestones ─────────────
 
@@ -29,6 +48,8 @@ export interface MilestoneView extends Milestone {
   index: number;
   state: MilestoneState;
   daysLeft: number | null;
+  /** Spend counted toward this milestone (inside the window, for timed windows). */
+  spent: number;
   remaining: number;
   windowed: boolean;
 }
@@ -39,6 +60,8 @@ export function isWindowed(m: Pick<Milestone, "opens" | "from">): boolean {
 
 export interface BonusSummary {
   hasBonus: boolean;
+  /** Total logged spend on the card. */
+  spent: number;
   totalPoints: number;
   postedPoints: number;
   pendingPoints: number;
@@ -58,20 +81,25 @@ export interface BonusSummary {
   perDay: number | null;
 }
 
-export function bonusSummary(card: Pick<UserCard, "milestones" | "spend_progress">, today: string): BonusSummary {
-  const progress = card.spend_progress || 0;
+/**
+ * `entries` are the card's spend entries. Cumulative milestones count every
+ * entry; timed windows count only entries dated between `opens` and `deadline`.
+ */
+export function bonusSummary(card: Pick<UserCard, "milestones">, entries: SpendEntry[], today: string): BonusSummary {
+  const progress = spendTotal(entries);
   let activeAssigned = false;
   const milestones: MilestoneView[] = card.milestones.map((m, index) => {
     const windowed = isWindowed(m);
     const daysLeft = m.deadline ? daysBetween(today, m.deadline) : null;
-    const remaining = windowed ? m.spend : Math.max(0, m.spend - progress);
+    const spent = windowed ? (m.opens ? spendTotal(entries, m.opens, m.deadline) : 0) : progress;
+    const remaining = Math.max(0, m.spend - spent);
     let state: MilestoneState;
     if (m.status === "posted") state = "posted";
     else if (m.status === "missed") state = "missed";
     else if (windowed) {
       if (m.opens && today < m.opens) state = "scheduled";
       else if (!m.opens) state = "scheduled"; // dates unknown until the card is approved
-      else if (m.spend > 0 && daysLeft !== null && daysLeft >= 0) state = "window";
+      else if (remaining > 0 && daysLeft !== null && daysLeft >= 0) state = "window";
       else state = "awaiting";
     } else if (remaining <= 0) state = "awaiting";
     else if (daysLeft !== null && daysLeft < 0) state = "overdue";
@@ -79,7 +107,7 @@ export function bonusSummary(card: Pick<UserCard, "milestones" | "spend_progress
       state = "active";
       activeAssigned = true;
     } else state = "upcoming";
-    return { ...m, index, state, daysLeft, remaining, windowed };
+    return { ...m, index, state, daysLeft, spent, remaining, windowed };
   });
 
   const totalPoints = milestones.reduce((s, m) => s + m.points, 0);
@@ -96,6 +124,7 @@ export function bonusSummary(card: Pick<UserCard, "milestones" | "spend_progress
 
   return {
     hasBonus: milestones.length > 0,
+    spent: progress,
     totalPoints,
     postedPoints,
     pendingPoints: totalPoints - postedPoints - missedPoints,
@@ -170,8 +199,8 @@ export function pointsValue(units: number, programId: string | null | undefined,
 }
 
 /** Value of the bonus points that have posted, plus what's still pending. */
-export function cardBonusValue(card: UserCard, vals: Map<string, number>, today: string) {
-  const s = bonusSummary(card, today);
+export function cardBonusValue(card: UserCard, entries: SpendEntry[], vals: Map<string, number>, today: string) {
+  const s = bonusSummary(card, entries, today);
   const override = card.bonus_value_override;
   if (override !== null && override !== undefined) {
     if (s.totalPoints > 0) {

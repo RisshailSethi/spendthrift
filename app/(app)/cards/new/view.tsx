@@ -78,13 +78,10 @@ export default function NewCardView() {
     milestones: catalog
       ? milestonesFromCatalog(catalog, null)
       : [{ points: 0, spend: 0, deadline: null, note: null, status: "pending", days: 90 }],
-    spend_progress: 0,
     bonus_received_date: null,
     bonus_value_override: null,
     referral_used: false,
     application_source: null,
-    retention_offers: null,
-    product_change: null,
     denial_reason: null,
     nexus_credit_used: null,
     last_used_date: null,

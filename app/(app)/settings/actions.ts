@@ -20,12 +20,15 @@ export async function savePlayer(_prev: ActionState, fd: FormData): Promise<Acti
   if (!name) return { error: "Enter a name." };
   const income = int(fd, "income");
   if (income !== null && income < 0) return { error: "Income can't be negative." };
+  const monthlySpend = int(fd, "monthly_spend");
+  if (monthlySpend !== null && monthlySpend < 0) return { error: "Monthly spend can't be negative." };
+  const monthly_spend = monthlySpend ? monthlySpend : null;
   const playerId = id(fd, "player_id");
   if (!playerId && getPlayers().length >= 6) return { error: "You can track up to 6 people." };
   mutate((d) => {
     const p = playerId ? d.players.find((x) => x.id === playerId) : undefined;
-    if (p) Object.assign(p, { name, income });
-    else d.players.push({ id: d.nextId++, user_id: 1, name, income });
+    if (p) Object.assign(p, { name, income, monthly_spend });
+    else d.players.push({ id: d.nextId++, user_id: 1, name, income, monthly_spend });
   });
   return { ok: true, message: "Saved." };
 }

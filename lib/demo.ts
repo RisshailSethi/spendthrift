@@ -6,6 +6,8 @@ import { addDays, addMonths, todayISO } from "./dates";
 import { emptyData, newId, nowStamp, type AppData } from "./store";
 import type { MilestoneStatus, UserCard } from "./types";
 
+const SPEND_NOTES = ["Groceries", "Restaurant", "Gas", "Online order", "Phone bill", "Pharmacy"];
+
 export function buildDemoData(): AppData {
   const today = todayISO();
   const daysAgo = (n: number) => addDays(today, -n);
@@ -13,8 +15,8 @@ export function buildDemoData(): AppData {
   const d = emptyData("Alex");
   d.onboarded = true;
   d.players = [
-    { id: 1, user_id: 1, name: "Alex", income: 95000 },
-    { id: 2, user_id: 1, name: "Jordan", income: 82000 },
+    { id: 1, user_id: 1, name: "Alex", income: 95000, monthly_spend: 3000 },
+    { id: 2, user_id: 1, name: "Jordan", income: 82000, monthly_spend: null },
   ];
   d.nextId = 3;
   const [alex, jordan] = [1, 2];
@@ -54,13 +56,12 @@ export function buildDemoData(): AppData {
       statement_day: null,
       fx_fee: c.fx_fee,
       milestones: [],
-      spend_progress: 0,
       bonus_received_date: null,
       bonus_value_override: null,
       referral_used: false,
       application_source: null,
-      retention_offers: null,
-      product_change: null,
+      retention_offers: [],
+      product_changes: [],
       denial_reason: null,
       nexus_credit_used: null,
       last_used_date: null,
@@ -70,6 +71,23 @@ export function buildDemoData(): AppData {
       ...fields,
     });
     return cardId;
+  }
+
+  /** Logs `total` as `parts` purchases spread evenly from `from` up to `to` (default: today). */
+  function logSpend(cardId: number, total: number, from: string, parts: number, to = today) {
+    const span = Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000));
+    const each = Math.round((total / parts) * 100) / 100;
+    for (let i = 0; i < parts; i += 1) {
+      const amount = i === parts - 1 ? Math.round((total - each * (parts - 1)) * 100) / 100 : each;
+      d.spend.push({
+        id: newId(d),
+        user_card_id: cardId,
+        date: addDays(from, Math.round(((i + 1) * span) / (parts + 1))),
+        amount,
+        note: SPEND_NOTES[i % SPEND_NOTES.length],
+        source: "manual",
+      });
+    }
   }
 
   function inquiry(player: number, cardId: number | null, lender: string, reason: string, date: string, eq: boolean, tu: boolean) {
@@ -83,9 +101,9 @@ export function buildDemoData(): AppData {
     credit_limit: 12000,
     statement_day: 14,
     milestones: milestones("td-aeroplan-visa-infinite", approved, ["posted"]),
-    spend_progress: 2240,
     application_source: "Public offer",
   });
+  logSpend(id, 2240, approved, 6);
   inquiry(alex, id, "TD", "Credit card application: TD Aeroplan Visa Infinite Card", addDays(approved, -2), true, true);
 
   approved = monthsAgo(7);
@@ -95,10 +113,10 @@ export function buildDemoData(): AppData {
     credit_limit: 15000,
     statement_day: 3,
     milestones: milestones("amex-cobalt", approved),
-    spend_progress: 5650,
     referral_used: true,
     application_source: "Jordan's referral link",
   });
+  logSpend(id, 5650, approved, 12);
   inquiry(alex, id, "American Express", "Credit card application: American Express Cobalt Card", approved, true, false);
 
   approved = addDays(daysAgo(365), 18);
@@ -106,34 +124,34 @@ export function buildDemoData(): AppData {
     applied_date: approved,
     approved_date: approved,
     milestones: milestones("amex-platinum", approved, ["posted"]),
-    spend_progress: 10850,
-    retention_offers: "Plan to call before the fee posts and ask about a retention offer.",
+    notes: "Plan to call before the fee posts and ask about a retention offer.",
   });
+  logSpend(id, 10850, approved, 10, addDays(approved, 170));
   inquiry(alex, id, "American Express", "Credit card application: The Platinum Card", approved, true, false);
 
   approved = monthsAgo(26);
-  card("scotiabank-gold-amex", alex, {
+  id = card("scotiabank-gold-amex", alex, {
     status: "closed",
     applied_date: approved,
     approved_date: approved,
     closed_date: monthsAgo(13),
     credit_limit: 8000,
     milestones: milestones("scotiabank-gold-amex", approved, ["posted", "posted"]),
-    spend_progress: 8100,
     bonus_received_date: addDays(approved, 120),
   });
+  logSpend(id, 8100, approved, 8, addDays(approved, 300));
 
   approved = monthsAgo(30);
-  card("rbc-avion-visa-infinite", alex, {
+  id = card("rbc-avion-visa-infinite", alex, {
     status: "closed",
     applied_date: approved,
     approved_date: approved,
     closed_date: monthsAgo(16),
     credit_limit: 10000,
     milestones: milestones("rbc-avion-visa-infinite", approved, ["posted", "posted", "posted"]),
-    spend_progress: 6000,
     bonus_received_date: addDays(approved, 400),
   });
+  logSpend(id, 6000, approved, 6, addDays(approved, 380));
 
   const deniedOn = monthsAgo(5);
   id = card("mbna-rewards-world-elite", alex, {
@@ -145,15 +163,16 @@ export function buildDemoData(): AppData {
   inquiry(alex, id, "MBNA", "Credit card application: MBNA Rewards World Elite Mastercard", deniedOn, false, true);
 
   approved = addDays(monthsAgo(36), 30);
-  card("amex-marriott-bonvoy", jordan, {
+  id = card("amex-marriott-bonvoy", jordan, {
     applied_date: approved,
     approved_date: approved,
     credit_limit: 9000,
     milestones: milestones("amex-marriott-bonvoy", approved, ["posted", "posted"]),
-    spend_progress: 3600,
     bonus_received_date: addDays(approved, 400),
+    retention_offers: [{ date: addDays(approved, 360), offer: "10,000 Bonvoy points after $1,000 spend in 3 months", accepted: true }],
     notes: "Keeper: the anniversary free night covers the fee.",
   });
+  logSpend(id, 3600, approved, 4, addDays(approved, 90));
 
   const appliedBmo = daysAgo(9);
   id = card("bmo-eclipse-visa-infinite", jordan, {

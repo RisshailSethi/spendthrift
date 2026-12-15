@@ -15,6 +15,7 @@ import type {
   Program,
   Redemption,
   Referral,
+  SpendEntry,
   TransferPartner,
   UserCard,
 } from "./types";
@@ -130,6 +131,10 @@ export function getUserCards(_userId?: number): UserCard[] {
 
 export function getUserCard(_userId: number, id: number): UserCard | null {
   return getState().cards.find((c) => c.id === id) ?? null;
+}
+
+export function getSpendEntries(): SpendEntry[] {
+  return getState().spend;
 }
 
 export function getInquiries(_userId?: number): Inquiry[] {
