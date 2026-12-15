@@ -2,6 +2,7 @@
 import type { CardView } from "./cards";
 import { daysBetween, formatDate, formatMonth, relativeDays } from "./dates";
 import { money, programAmount } from "./format";
+import type { CalendarEvent } from "./ics";
 import type { BankBonus } from "./types";
 
 export type AlertTone = "red" | "amber" | "green" | "blue";
@@ -14,6 +15,8 @@ export interface Alert {
   href: string;
   /** Lower sorts first within a tone. */
   order: number;
+  /** For "Add to calendar", when the alert has a date to remember. */
+  calendar?: CalendarEvent;
 }
 
 const TONE_RANK: Record<AlertTone, number> = { red: 0, amber: 1, green: 2, blue: 3 };
@@ -45,6 +48,14 @@ export function buildAlerts(views: CardView[], bankBonuses: BankBonus[], today: 
             bonus.perDay ? ` · about ${money(Math.ceil(bonus.perDay))} a day` : ""
           } for ${programAmount(bonus.active.points, program)}.`,
           href,
+          calendar: bonus.active.deadline
+            ? {
+                uid: `spend-${card.id}-${bonus.active.index}`,
+                date: bonus.active.deadline,
+                title: `Minimum spend deadline: ${card.name}`,
+                description: `Reach ${money(bonus.active.spend)} total spend for ${programAmount(bonus.active.points, program)}.`,
+              }
+            : undefined,
           order: bonus.active.daysLeft,
         });
       }
@@ -86,6 +97,12 @@ export function buildAlerts(views: CardView[], bankBonuses: BankBonus[], today: 
         title: `${money(fee.amount)} annual fee on ${card.name} ${relativeDays(fee.days)}`,
         detail: `Decide before ${formatDate(fee.date)}: keep it, ask for a retention offer, switch to a no-fee card, or cancel.`,
         href,
+        calendar: {
+          uid: `fee-${card.id}-${fee.date}`,
+          date: fee.date,
+          title: `Annual fee expected: ${card.name}`,
+          description: `${money(fee.amount)} annual fee. Ask for a retention offer, switch products, or cancel before it posts.`,
+        },
         order: fee.days,
       });
     }
@@ -131,6 +148,12 @@ export function buildAlerts(views: CardView[], bankBonuses: BankBonus[], today: 
           title: `${card.name} bonus available again soon`,
           detail: `Eligible from ${formatDate(again.eligibleFrom)}.`,
           href: v.catalog ? `/explore/${v.catalog.slug}` : href,
+          calendar: {
+            uid: `again-${card.id}-${again.eligibleFrom}`,
+            date: again.eligibleFrom,
+            title: `${card.name} bonus available again`,
+            description: "The waiting period ends today. Check the current offer before applying.",
+          },
           order: -since,
         });
       }
@@ -149,6 +172,12 @@ export function buildAlerts(views: CardView[], bankBonuses: BankBonus[], today: 
           title: `Finish the requirements for ${name}`,
           detail: `Due ${relativeDays(days)} for the ${money(b.bonus_amount)} bonus.`,
           href: "/bank-bonuses",
+          calendar: {
+            uid: `bank-req-${b.id}`,
+            date: b.requirement_deadline,
+            title: `Bank bonus requirements due: ${name}`,
+            description: `Finish the requirements for the ${money(b.bonus_amount)} bonus.`,
+          },
           order: days,
         });
       } else if (days < 0 && days >= -90) {

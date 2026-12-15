@@ -1,4 +1,6 @@
+import { buildCardView, loadViewContext } from "@/lib/cards";
 import { buildDemoData } from "@/lib/demo";
+import { buildReminders, toIcs } from "@/lib/ics";
 import { getPlayers } from "@/lib/data";
 import { id, int, str } from "@/lib/form";
 import { navigate } from "@/lib/nav";
@@ -45,6 +47,23 @@ export async function removePlayer(fd: FormData) {
     }
     d.players = d.players.filter((p) => p.id !== playerId);
   });
+}
+
+/** Builds the reminders that "Export reminders (.ics)" will download. */
+export function reminderEvents() {
+  const ctx = loadViewContext(1);
+  return buildReminders(ctx.allCards.map((c) => buildCardView(c, ctx)), ctx.today);
+}
+
+/** Downloads deadlines, window openings, fees and retention-call reminders as an .ics file. */
+export function exportReminders() {
+  const blob = new Blob([toIcs(reminderEvents())], { type: "text/calendar" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `spendthrift-reminders-${new Date().toISOString().slice(0, 10)}.ics`;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 /** Downloads everything as a JSON backup file. */

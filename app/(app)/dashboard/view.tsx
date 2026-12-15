@@ -10,6 +10,7 @@ import {
   AlertIcon,
   ArrowRightIcon,
   BookIcon,
+  CalendarIcon,
   CardIcon,
   CheckIcon,
   ClockIcon,
@@ -20,6 +21,7 @@ import {
 } from "@/components/icons";
 import { ButtonLink, Card, CardHeader, EmptyState, Stat, cx } from "@/components/ui";
 import { buildAlerts, type AlertTone } from "@/lib/alerts";
+import { icsHref } from "@/lib/ics";
 import { requireUser } from "@/lib/auth";
 import { bestCardsByCategory, catalogFirstYearValue, eligibilityFor, householdIncome, pointsValue } from "@/lib/calc";
 import { buildCardView, loadViewContext } from "@/lib/cards";
@@ -159,21 +161,30 @@ export default function DashboardView() {
                   {alerts.slice(0, 8).map((a) => {
                     const style = TONE_STYLE[a.tone];
                     return (
-                      <li key={a.key}>
-                        <Link
-                          href={a.href}
-                          className={cx(
-                            "group flex gap-3 rounded-xl border border-l-4 border-stone-200 bg-white px-4 py-3 transition hover:bg-stone-50",
-                            style.ring
+                      <li
+                        key={a.key}
+                        className={cx(
+                          "group relative flex gap-3 rounded-xl border border-l-4 border-stone-200 bg-white px-4 py-3 transition hover:bg-stone-50",
+                          style.ring
+                        )}
+                      >
+                        <style.icon size={18} className={cx("mt-0.5 shrink-0", style.iconClass)} />
+                        <div className="min-w-0 flex-1">
+                          <Link href={a.href} className="block text-sm font-medium text-stone-900 after:absolute after:inset-0">
+                            {a.title}
+                          </Link>
+                          <p className="mt-0.5 text-xs leading-5 text-stone-500">{a.detail}</p>
+                          {a.calendar && (
+                            <a
+                              href={icsHref(a.calendar)}
+                              download={`${a.calendar.uid}.ics`}
+                              className="relative z-10 mt-1 inline-flex items-center gap-1 text-xs font-medium text-brand-700 hover:underline"
+                            >
+                              <CalendarIcon size={12} /> Add to calendar
+                            </a>
                           )}
-                        >
-                          <style.icon size={18} className={cx("mt-0.5 shrink-0", style.iconClass)} />
-                          <div className="min-w-0 flex-1">
-                            <p className="text-sm font-medium text-stone-900">{a.title}</p>
-                            <p className="mt-0.5 text-xs leading-5 text-stone-500">{a.detail}</p>
-                          </div>
-                          <ArrowRightIcon size={16} className="mt-0.5 shrink-0 text-stone-300 group-hover:text-stone-600" />
-                        </Link>
+                        </div>
+                        <ArrowRightIcon size={16} className="mt-0.5 shrink-0 text-stone-300 group-hover:text-stone-600" />
                       </li>
                     );
                   })}

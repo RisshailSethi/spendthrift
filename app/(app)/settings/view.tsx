@@ -9,7 +9,7 @@ import { householdIncome } from "@/lib/calc";
 import { getPlayers } from "@/lib/data";
 import { money } from "@/lib/format";
 import { useAppData } from "@/lib/use-app-data";
-import { exportData, importData, loadDemo, removePlayer, resetAll, savePlayer, updateProfile } from "./actions";
+import { exportData, exportReminders, importData, loadDemo, reminderEvents, removePlayer, resetAll, savePlayer, updateProfile } from "./actions";
 
 export default function SettingsView() {
   const data = useAppData();
@@ -18,6 +18,7 @@ export default function SettingsView() {
   if (!data) return <PageLoading />;
   const players = getPlayers();
   const household = householdIncome(players);
+  const reminders = reminderEvents();
 
   return (
     <>
@@ -131,6 +132,23 @@ export default function SettingsView() {
           ))}
           <p className="text-sm text-stone-500">
             Household income: <span className="font-medium text-stone-800">{household !== null ? money(household) : "not set"}</span>
+          </p>
+        </div>
+      </Card>
+
+      <Card className="mt-5">
+        <CardHeader
+          title="Calendar reminders"
+          description="Minimum-spend deadlines, bonus windows opening, expected annual fees, and a retention-call reminder 30 days before each fee."
+        />
+        <div className="flex flex-wrap items-center gap-3 p-5">
+          <button type="button" onClick={exportReminders} disabled={!reminders.length} className={buttonClass("secondary")}>
+            Export reminders (.ics)
+          </button>
+          <p className="text-sm text-stone-500">
+            {reminders.length
+              ? `${reminders.length} upcoming ${reminders.length === 1 ? "reminder" : "reminders"}. Import the file into Google Calendar, Apple Calendar or Outlook. Export again after changes.`
+              : "No upcoming dates yet. Add an open card to get reminders."}
           </p>
         </div>
       </Card>
