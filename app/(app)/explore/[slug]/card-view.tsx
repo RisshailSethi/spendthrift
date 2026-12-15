@@ -8,6 +8,7 @@ import { ArrowLeftIcon, CheckIcon, ExternalIcon, InfoIcon } from "@/components/i
 import { Badge, ButtonLink, Card, CardHeader, Disclaimer, buttonClass, type Tone } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { catalogBonusValue, eligibilityFor, householdIncome } from "@/lib/calc";
+import { RuleSource } from "@/components/rule-source";
 import { loadViewContext } from "@/lib/cards";
 import { categoryLabel } from "@/lib/categories";
 import { formatDate } from "@/lib/dates";
@@ -32,7 +33,9 @@ export default function ExploreCardView({ slug }: { slug: string }) {
   const household = householdIncome(ctx.players);
   const eligibility = ctx.players.map((p) => ({
     player: p,
-    elig: eligibilityFor(card, issuer, ctx.allCards.filter((c) => c.player_id === p.id), ctx.catalog, p, household, ctx.today),
+    elig: eligibilityFor(card, issuer, ctx.allCards.filter((c) => c.player_id === p.id), ctx.catalog, p, household, ctx.today, {
+      inquiries: ctx.inquiries.filter((i) => i.player_id === p.id),
+    }),
   }));
   const anyPlanned = ctx.allCards.some((c) => c.catalog_slug === card.slug && c.status === "planned");
   const transfers = program?.transferable;
@@ -193,6 +196,7 @@ export default function ExploreCardView({ slug }: { slug: string }) {
                     <Badge tone={ELIG_TONE[elig.state] ?? "gray"}>{elig.label}</Badge>
                   </div>
                   <p className="mt-1 text-xs leading-5 text-stone-500">{elig.detail}</p>
+                  <RuleSource elig={elig} />
                   {elig.cautions.map((c) => (
                     <p key={c} className="mt-2 flex gap-1.5 rounded-lg bg-amber-50 px-2.5 py-2 text-xs leading-5 text-amber-900">
                       <InfoIcon size={14} className="mt-0.5 shrink-0" /> {c}

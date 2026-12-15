@@ -29,13 +29,10 @@ export interface CardFormValues {
   statement_day: number | null;
   fx_fee: number | null;
   milestones: Milestone[];
-  spend_progress: number;
   bonus_received_date: string | null;
   bonus_value_override: number | null;
   referral_used: boolean;
   application_source: string | null;
-  retention_offers: string | null;
-  product_change: string | null;
   denial_reason: string | null;
   nexus_credit_used: string | null;
   last_used_date: string | null;
@@ -394,10 +391,18 @@ export function CardForm({
         </div>
 
         <div className="mt-6 grid grid-cols-1 gap-4 border-t border-stone-100 pt-5 sm:grid-cols-3">
-          <div>
-            <label className="label" htmlFor="spend_progress">Spent so far ($)</label>
-            <input id="spend_progress" name="spend_progress" type="number" min={0} step="any" defaultValue={values.spend_progress} className="input" />
-          </div>
+          {mode === "create" ? (
+            <div>
+              <label className="label" htmlFor="opening_spend">Spent so far ($)</label>
+              <input id="opening_spend" name="opening_spend" type="number" min={0} step="any" className="input" />
+              <p className="hint">Saved as an opening balance in the card&apos;s spend log.</p>
+            </div>
+          ) : (
+            <div>
+              <p className="label">Spent so far</p>
+              <p className="text-sm text-stone-600">Log purchases or import a CSV in the spend history above.</p>
+            </div>
+          )}
           <div>
             <label className="label" htmlFor="bonus_received_date">Bonus fully posted on</label>
             <input id="bonus_received_date" name="bonus_received_date" type="date" defaultValue={values.bonus_received_date ?? ""} className="input" />
@@ -421,20 +426,12 @@ export function CardForm({
             </label>
           </div>
           <div>
-            <label className="label" htmlFor="product_change">Product switched to</label>
-            <input id="product_change" name="product_change" defaultValue={values.product_change ?? ""} placeholder="e.g. TD Rewards Visa" className="input" />
-          </div>
-          <div>
             <label className="label" htmlFor="last_used_date">Last used</label>
             <input id="last_used_date" name="last_used_date" type="date" defaultValue={values.last_used_date ?? ""} className="input" />
           </div>
           <div>
             <label className="label" htmlFor="nexus_credit_used">NEXUS credit last used</label>
             <input id="nexus_credit_used" name="nexus_credit_used" type="date" defaultValue={values.nexus_credit_used ?? ""} className="input" />
-          </div>
-          <div className="sm:col-span-2">
-            <label className="label" htmlFor="retention_offers">Retention offers</label>
-            <textarea id="retention_offers" name="retention_offers" rows={2} defaultValue={values.retention_offers ?? ""} placeholder="e.g. Nov 2026: offered 10,000 points to keep the card" className="input" />
           </div>
           <div className="sm:col-span-2">
             <label className="label" htmlFor="notes">Notes</label>

@@ -293,17 +293,66 @@ export const TRANSFERS: TransferSeed[] = [
 
 export type RuleScope = "lifetime" | "card" | "family" | "issuer" | "none";
 
+/**
+ * Which date starts the waiting period (`months`), taken from the most recent
+ * matching card:
+ * - approval: when it was approved
+ * - closure: when it was closed (or switched away from, if product switches count)
+ * - bonus_received: when its welcome bonus finished posting (approval if unknown)
+ * - latest_of_any: the latest of approval, closure and bonus received
+ */
+export type ClockStart = "approval" | "closure" | "bonus_received" | "latest_of_any";
+
+/** How sure we are of a rule: confirmed in the issuer's terms, reported by members, or not checked. */
+export type RuleConfidence = "confirmed" | "reported" | "unverified";
+
 export interface IssuerSeed {
   id: string;
   name: string;
   short: string;
   color: string;
   website: string;
+  /** What counts as "the same card" for the waiting period. Cards can override this. */
   scope: RuleScope;
+  /** Waiting period in months (null = none). Cards can override this. */
   months: number | null;
   rule: string;
   tips: string[];
+  clock_starts: ClockStart;
+  /** Whether a product switch into or out of a card counts as opening / closing it. */
+  counts_product_switch: boolean;
+  /** Whether the rule looks at everyone in the household, not just the applicant. Recorded only; not applied yet. */
+  household_scope: boolean;
+  /** Where the rule comes from (offer terms page, forum thread…). */
+  source_url: string | null;
+  /** YYYY-MM-DD the rule was last checked against the source. */
+  last_verified: string | null;
+  confidence: RuleConfidence;
 }
+
+/**
+ * Application-velocity rules: a caution (and a planner block) once
+ * `max_applications` or more cards from the issuer ("all" = any issuer) were
+ * applied for or approved in the last `window_months`. Unlinked hard inquiries
+ * from that lender count too. `message` may use {count}, {issuer} and {months}.
+ */
+export interface VelocityRule {
+  id: string;
+  issuer_id: string | "all";
+  window_months: number;
+  max_applications: number;
+  message: string;
+}
+
+export const VELOCITY_RULES: VelocityRule[] = [
+  {
+    id: "bmo-2-in-12",
+    issuer_id: "bmo",
+    window_months: 12,
+    max_applications: 2,
+    message: "BMO may decline you: you've opened {count} BMO cards in the past {months} months.",
+  },
+];
 
 export const ISSUERS: IssuerSeed[] = [
   {
@@ -315,6 +364,12 @@ export const ISSUERS: IssuerSeed[] = [
     scope: "lifetime",
     months: null,
     rule: "Welcome bonuses are generally once per card, per lifetime. The offer terms exclude anyone who has or has had that card.",
+    clock_starts: "latest_of_any",
+    counts_product_switch: false,
+    household_scope: false,
+    source_url: null,
+    last_verified: null,
+    confidence: "unverified",
     tips: [
       "Each Amex card has its own bonus. Earning the Cobalt bonus does not block the Gold or Platinum bonus.",
       "Applying for the Business Gold and Business Platinum within 90 days of each other can be rejected as a duplicate.",
@@ -331,6 +386,12 @@ export const ISSUERS: IssuerSeed[] = [
     scope: "card",
     months: 12,
     rule: "You usually can't get a bonus if you opened, activated or closed the same card in the last 12 months. For TD Aeroplan cards, the 12 months count from your last TD Aeroplan card of any tier.",
+    clock_starts: "latest_of_any",
+    counts_product_switch: false,
+    household_scope: false,
+    source_url: null,
+    last_verified: null,
+    confidence: "unverified",
     tips: [
       "First-year annual fee rebates are common on TD's Visa Infinite cards.",
       "A TD All-Inclusive chequing plan can waive the annual fee on one TD card.",
@@ -345,6 +406,12 @@ export const ISSUERS: IssuerSeed[] = [
     scope: "family",
     months: 12,
     rule: "Offers usually exclude anyone who opened, switched or closed a card in the same family (Aeroplan, Aventura or Dividend) in the last 12 months.",
+    clock_starts: "latest_of_any",
+    counts_product_switch: false,
+    household_scope: false,
+    source_url: null,
+    last_verified: null,
+    confidence: "unverified",
     tips: [
       "Aeroplan, Aventura and Dividend cards are separate families, each with its own bonuses.",
       "CIBC may decline you if you open several CIBC cards in a short time.",
@@ -359,6 +426,12 @@ export const ISSUERS: IssuerSeed[] = [
     scope: "none",
     months: 12,
     rule: "RBC publishes no fixed waiting period. Members commonly re-apply about 12 months after closing, and switching between RBC cards can sometimes earn a bonus.",
+    clock_starts: "latest_of_any",
+    counts_product_switch: false,
+    household_scope: false,
+    source_url: null,
+    last_verified: null,
+    confidence: "unverified",
     tips: [
       "Avion points transfer to British Airways Avios, which is where they're worth the most.",
       "Watch for limited-time Avion transfer bonuses of 30% or more.",
@@ -373,6 +446,12 @@ export const ISSUERS: IssuerSeed[] = [
     scope: "card",
     months: 12,
     rule: "Typically, you need to wait about 12 months after holding the same BMO card. BMO may decline you if you've applied for more than two BMO cards in the last 12 months.",
+    clock_starts: "latest_of_any",
+    counts_product_switch: false,
+    household_scope: false,
+    source_url: null,
+    last_verified: null,
+    confidence: "unverified",
     tips: [
       "BMO bonuses are often tiered over 12 months, so plan your spending across the whole year.",
       "First-year fee waivers are common.",
@@ -387,6 +466,12 @@ export const ISSUERS: IssuerSeed[] = [
     scope: "card",
     months: 24,
     rule: "The fine print excludes current cardholders and anyone who held the card in the last 24 months. This is only partly enforced.",
+    clock_starts: "latest_of_any",
+    counts_product_switch: false,
+    household_scope: false,
+    source_url: null,
+    last_verified: null,
+    confidence: "unverified",
     tips: [
       "The Scotiabank Gold Amex and Passport cards have no foreign transaction fees.",
       "Scene+ points are worth 1¢ against travel charged to your card.",
@@ -401,6 +486,12 @@ export const ISSUERS: IssuerSeed[] = [
     scope: "issuer",
     months: 24,
     rule: "Not eligible for a welcome bonus if you've held any National Bank credit card in the last 24 months.",
+    clock_starts: "latest_of_any",
+    counts_product_switch: false,
+    household_scope: false,
+    source_url: null,
+    last_verified: null,
+    confidence: "unverified",
     tips: ["Some bonus points require extra products, such as payment insurance or a chequing package."],
   },
   {
@@ -412,6 +503,12 @@ export const ISSUERS: IssuerSeed[] = [
     scope: "card",
     months: 12,
     rule: "Typically not eligible if you've had the same MBNA card in the last 12 months.",
+    clock_starts: "latest_of_any",
+    counts_product_switch: false,
+    household_scope: false,
+    source_url: null,
+    last_verified: null,
+    confidence: "unverified",
     tips: ["MBNA adds a 10% points bonus on your birthday each year."],
   },
   {
@@ -423,6 +520,12 @@ export const ISSUERS: IssuerSeed[] = [
     scope: "card",
     months: 12,
     rule: "Typically not eligible if you've had the same Tangerine card in the last 12 months.",
+    clock_starts: "latest_of_any",
+    counts_product_switch: false,
+    household_scope: false,
+    source_url: null,
+    last_verified: null,
+    confidence: "unverified",
     tips: ["Tangerine cards let you pick your own bonus categories."],
   },
   {
@@ -434,6 +537,12 @@ export const ISSUERS: IssuerSeed[] = [
     scope: "none",
     months: 12,
     rule: "No published waiting period.",
+    clock_starts: "latest_of_any",
+    counts_product_switch: false,
+    household_scope: false,
+    source_url: null,
+    last_verified: null,
+    confidence: "unverified",
     tips: ["Best kept as a no-fee card for Loblaw and Shoppers spending."],
   },
   {
@@ -445,6 +554,12 @@ export const ISSUERS: IssuerSeed[] = [
     scope: "none",
     months: 12,
     rule: "No published waiting period.",
+    clock_starts: "latest_of_any",
+    counts_product_switch: false,
+    household_scope: false,
+    source_url: null,
+    last_verified: null,
+    confidence: "unverified",
     tips: ["Neo issues the Cathay and United co-branded cards in Canada."],
   },
   {
@@ -456,6 +571,12 @@ export const ISSUERS: IssuerSeed[] = [
     scope: "none",
     months: 12,
     rule: "No published waiting period.",
+    clock_starts: "latest_of_any",
+    counts_product_switch: false,
+    household_scope: false,
+    source_url: null,
+    last_verified: null,
+    confidence: "unverified",
     tips: ["Brim cards have no foreign transaction fees."],
   },
   {
@@ -467,6 +588,12 @@ export const ISSUERS: IssuerSeed[] = [
     scope: "none",
     months: null,
     rule: "No welcome bonus is usually offered.",
+    clock_starts: "latest_of_any",
+    counts_product_switch: false,
+    household_scope: false,
+    source_url: null,
+    last_verified: null,
+    confidence: "unverified",
     tips: ["Popular for U.S.-dollar spending thanks to its boosted USD cash back."],
   },
   {
@@ -478,6 +605,12 @@ export const ISSUERS: IssuerSeed[] = [
     scope: "none",
     months: null,
     rule: "No welcome bonus is usually offered.",
+    clock_starts: "latest_of_any",
+    counts_product_switch: false,
+    household_scope: false,
+    source_url: null,
+    last_verified: null,
+    confidence: "unverified",
     tips: ["A no-fee card with no foreign transaction fees, useful for travel."],
   },
   {
@@ -489,6 +622,12 @@ export const ISSUERS: IssuerSeed[] = [
     scope: "none",
     months: null,
     rule: "Intro cash back is for new cardholders only.",
+    clock_starts: "latest_of_any",
+    counts_product_switch: false,
+    household_scope: false,
+    source_url: null,
+    last_verified: null,
+    confidence: "unverified",
     tips: ["The monthly fee is waived for clients with larger Wealthsimple balances."],
   },
 ];

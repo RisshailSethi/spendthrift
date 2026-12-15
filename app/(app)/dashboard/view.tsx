@@ -10,6 +10,7 @@ import {
   AlertIcon,
   ArrowRightIcon,
   BookIcon,
+  CalendarIcon,
   CardIcon,
   CheckIcon,
   ClockIcon,
@@ -20,8 +21,11 @@ import {
 } from "@/components/icons";
 import { ButtonLink, Card, CardHeader, EmptyState, Stat, cx } from "@/components/ui";
 import { buildAlerts, type AlertTone } from "@/lib/alerts";
+import { icsHref } from "@/lib/ics";
 import { requireUser } from "@/lib/auth";
-import { bestCardsByCategory, catalogFirstYearValue, eligibilityFor, householdIncome, pointsValue } from "@/lib/calc";
+import { bestCardsByCategory, householdIncome, pointsValue } from "@/lib/calc";
+import { planNextCards } from "@/lib/planner";
+import { NextCardPlan } from "@/components/next-card-plan";
 import { buildCardView, loadViewContext } from "@/lib/cards";
 import { getBankBonuses, getCreditScores, getInquiries, getLatestBalances } from "@/lib/data";
 import { daysBetween, formatDate, relativeDays } from "@/lib/dates";
@@ -72,21 +76,19 @@ export default function DashboardView() {
   const player = ctx.players[0] ?? null;
   const household = householdIncome(ctx.players);
   const playerCards = ctx.allCards.filter((c) => c.player_id === player?.id);
-  const ideas = [...ctx.catalog.values()]
-    .filter((c) => c.kind === "personal" && c.bonus_points > 0)
-    .map((c) => ({
-      card: c,
-      value: catalogFirstYearValue(c, ctx.vals),
-      elig: eligibilityFor(c, ctx.issuers.get(c.issuer_id), playerCards, ctx.catalog, player, household, ctx.today),
-    }))
-    .filter(
-      (x) =>
-        x.elig.state === "eligible" &&
-        !x.elig.cautions.some((c) => c.startsWith("Needs")) &&
-        !ctx.allCards.some((u) => u.catalog_slug === x.card.slug && u.status === "planned")
-    )
-    .sort((a, b) => b.value - a.value)
-    .slice(0, 3);
+  const plan = player
+    ? planNextCards({
+        player,
+        playerCards,
+        inquiries: ctx.inquiries.filter((i) => i.player_id === player.id),
+        spend: ctx.spend,
+        catalog: ctx.catalog,
+        issuers: ctx.issuers,
+        vals: ctx.vals,
+        householdIncome: household,
+        today: ctx.today,
+      })
+    : null;
 
   const latestScore = [...scores].reverse().find((s) => s.player_id === player?.id);
   const inquiries12 = inquiries.filter(
@@ -159,21 +161,30 @@ export default function DashboardView() {
                   {alerts.slice(0, 8).map((a) => {
                     const style = TONE_STYLE[a.tone];
                     return (
-                      <li key={a.key}>
-                        <Link
-                          href={a.href}
-                          className={cx(
-                            "group flex gap-3 rounded-xl border border-l-4 border-stone-200 bg-white px-4 py-3 transition hover:bg-stone-50",
-                            style.ring
+                      <li
+                        key={a.key}
+                        className={cx(
+                          "group relative flex gap-3 rounded-xl border border-l-4 border-stone-200 bg-white px-4 py-3 transition hover:bg-stone-50",
+                          style.ring
+                        )}
+                      >
+                        <style.icon size={18} className={cx("mt-0.5 shrink-0", style.iconClass)} />
+                        <div className="min-w-0 flex-1">
+                          <Link href={a.href} className="block text-sm font-medium text-stone-900 after:absolute after:inset-0">
+                            {a.title}
+                          </Link>
+                          <p className="mt-0.5 text-xs leading-5 text-stone-500">{a.detail}</p>
+                          {a.calendar && (
+                            <a
+                              href={icsHref(a.calendar)}
+                              download={`${a.calendar.uid}.ics`}
+                              className="relative z-10 mt-1 inline-flex items-center gap-1 text-xs font-medium text-brand-700 hover:underline"
+                            >
+                              <CalendarIcon size={12} /> Add to calendar
+                            </a>
                           )}
-                        >
-                          <style.icon size={18} className={cx("mt-0.5 shrink-0", style.iconClass)} />
-                          <div className="min-w-0 flex-1">
-                            <p className="text-sm font-medium text-stone-900">{a.title}</p>
-                            <p className="mt-0.5 text-xs leading-5 text-stone-500">{a.detail}</p>
-                          </div>
-                          <ArrowRightIcon size={16} className="mt-0.5 shrink-0 text-stone-300 group-hover:text-stone-600" />
-                        </Link>
+                        </div>
+                        <ArrowRightIcon size={16} className="mt-0.5 shrink-0 text-stone-300 group-hover:text-stone-600" />
                       </li>
                     );
                   })}
@@ -287,29 +298,20 @@ export default function DashboardView() {
           <Card>
             <CardHeader
               title="Your next card"
-              description={player ? `Top bonuses ${ctx.players.length > 1 ? `${player.name} is` : "you're"} eligible for.` : undefined}
+              description={
+                player
+                  ? plan?.mode === "plan"
+                    ? `A plan that fits ${ctx.players.length > 1 ? `${player.name}'s` : "your"} monthly spend.`
+                    : `Top bonuses ${ctx.players.length > 1 ? `${player.name} is` : "you're"} eligible for.`
+                  : undefined
+              }
               action={
-                <Link href="/explore" className="text-sm font-medium text-brand-700 hover:underline">
-                  Explore
+                <Link href="/explore#plan" className="text-sm font-medium text-brand-700 hover:underline">
+                  Full plan
                 </Link>
               }
             />
-            <ul className="space-y-2 p-5 pt-4">
-              {ideas.map(({ card, value, elig }) => (
-                <li key={card.slug}>
-                  <Link href={`/explore/${card.slug}`} className="flex items-center gap-3 rounded-xl border border-stone-200 p-3 hover:bg-stone-50">
-                    <CardArt from={card.art_from} to={card.art_to} network={card.network} size="xs" />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-stone-900">{card.name}</p>
-                      <p className="text-xs text-stone-500">
-                        {money(value)} first-year value{elig.cautions.length ? " · see notes" : ""}
-                      </p>
-                    </div>
-                    <ArrowRightIcon size={16} className="text-stone-300" />
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            <div className="p-5 pt-4">{plan && <NextCardPlan plan={plan} limit={4} showSkipped={false} />}</div>
           </Card>
 
           <Card>

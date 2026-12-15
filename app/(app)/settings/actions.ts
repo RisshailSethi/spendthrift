@@ -1,4 +1,6 @@
+import { buildCardView, loadViewContext } from "@/lib/cards";
 import { buildDemoData } from "@/lib/demo";
+import { buildReminders, toIcs } from "@/lib/ics";
 import { getPlayers } from "@/lib/data";
 import { id, int, str } from "@/lib/form";
 import { navigate } from "@/lib/nav";
@@ -20,12 +22,15 @@ export async function savePlayer(_prev: ActionState, fd: FormData): Promise<Acti
   if (!name) return { error: "Enter a name." };
   const income = int(fd, "income");
   if (income !== null && income < 0) return { error: "Income can't be negative." };
+  const monthlySpend = int(fd, "monthly_spend");
+  if (monthlySpend !== null && monthlySpend < 0) return { error: "Monthly spend can't be negative." };
+  const monthly_spend = monthlySpend ? monthlySpend : null;
   const playerId = id(fd, "player_id");
   if (!playerId && getPlayers().length >= 6) return { error: "You can track up to 6 people." };
   mutate((d) => {
     const p = playerId ? d.players.find((x) => x.id === playerId) : undefined;
-    if (p) Object.assign(p, { name, income });
-    else d.players.push({ id: d.nextId++, user_id: 1, name, income });
+    if (p) Object.assign(p, { name, income, monthly_spend });
+    else d.players.push({ id: d.nextId++, user_id: 1, name, income, monthly_spend });
   });
   return { ok: true, message: "Saved." };
 }
@@ -42,6 +47,23 @@ export async function removePlayer(fd: FormData) {
     }
     d.players = d.players.filter((p) => p.id !== playerId);
   });
+}
+
+/** Builds the reminders that "Export reminders (.ics)" will download. */
+export function reminderEvents() {
+  const ctx = loadViewContext(1);
+  return buildReminders(ctx.allCards.map((c) => buildCardView(c, ctx)), ctx.today);
+}
+
+/** Downloads deadlines, window openings, fees and retention-call reminders as an .ics file. */
+export function exportReminders() {
+  const blob = new Blob([toIcs(reminderEvents())], { type: "text/calendar" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `spendthrift-reminders-${new Date().toISOString().slice(0, 10)}.ics`;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 /** Downloads everything as a JSON backup file. */

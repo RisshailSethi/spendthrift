@@ -15,6 +15,7 @@ import type {
   Program,
   Redemption,
   Referral,
+  SpendEntry,
   TransferPartner,
   UserCard,
 } from "./types";
@@ -31,6 +32,12 @@ const issuers: Issuer[] = ISSUERS.map((i) => ({
   rule_months: i.months,
   rule_summary: i.rule,
   tips: i.tips,
+  clock_starts: i.clock_starts,
+  counts_product_switch: i.counts_product_switch,
+  household_scope: i.household_scope,
+  source_url: i.source_url,
+  last_verified: i.last_verified,
+  confidence: i.confidence,
 })).sort((a, b) => a.name.localeCompare(b.name));
 
 const programs: Program[] = PROGRAMS.map((p) => ({
@@ -130,6 +137,10 @@ export function getUserCards(_userId?: number): UserCard[] {
 
 export function getUserCard(_userId: number, id: number): UserCard | null {
   return getState().cards.find((c) => c.id === id) ?? null;
+}
+
+export function getSpendEntries(): SpendEntry[] {
+  return getState().spend;
 }
 
 export function getInquiries(_userId?: number): Inquiry[] {

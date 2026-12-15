@@ -1,7 +1,7 @@
 import type { BonusTier, CategoryKey, EarnRate } from "./seed/cards";
-import type { ProgramKind, RuleScope } from "./seed/reference";
+import type { ClockStart, ProgramKind, RuleConfidence, RuleScope, VelocityRule } from "./seed/reference";
 
-export type { BonusTier, CategoryKey, EarnRate, ProgramKind, RuleScope };
+export type { BonusTier, CategoryKey, ClockStart, EarnRate, ProgramKind, RuleConfidence, RuleScope, VelocityRule };
 
 export type Network = "visa" | "mastercard" | "amex";
 export type CardKind = "personal" | "business";
@@ -17,6 +17,12 @@ export interface Issuer {
   rule_months: number | null;
   rule_summary: string;
   tips: string[];
+  clock_starts: ClockStart;
+  counts_product_switch: boolean;
+  household_scope: boolean;
+  source_url: string | null;
+  last_verified: string | null;
+  confidence: RuleConfidence;
 }
 
 export interface Program {
@@ -84,6 +90,8 @@ export interface Player {
   user_id: number;
   name: string;
   income: number | null;
+  /** Typical monthly card spend, used by the next-card planner. Optional. */
+  monthly_spend: number | null;
 }
 
 export type MilestoneStatus = "pending" | "posted" | "missed";
@@ -125,19 +133,44 @@ export interface UserCard {
   statement_day: number | null;
   fx_fee: number | null;
   milestones: Milestone[];
-  spend_progress: number;
   bonus_received_date: string | null;
   bonus_value_override: number | null;
   referral_used: boolean;
   application_source: string | null;
-  retention_offers: string | null;
-  product_change: string | null;
+  retention_offers: RetentionOffer[];
+  /** Product switches, oldest first. `catalog_slug` is always the current product. */
+  product_changes: ProductChange[];
   denial_reason: string | null;
   nexus_credit_used: string | null;
   last_used_date: string | null;
   notes: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export type SpendSource = "manual" | "csv";
+
+/** One purchase (or adjustment) counted toward a card's welcome bonus. */
+export interface SpendEntry {
+  id: number;
+  user_card_id: number;
+  date: string;
+  amount: number;
+  note: string | null;
+  source: SpendSource;
+}
+
+export interface RetentionOffer {
+  date: string;
+  offer: string;
+  accepted: boolean;
+}
+
+export interface ProductChange {
+  date: string;
+  /** Catalog slug before the switch (null for a card that wasn't in the catalog). */
+  from_slug: string | null;
+  to_slug: string;
 }
 
 export interface Inquiry {

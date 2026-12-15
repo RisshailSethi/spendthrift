@@ -7,6 +7,8 @@ import Link from "next/link";
 import { BonusBadge, BonusProgress } from "@/components/bonus-progress";
 import { CardArt } from "@/components/card-art";
 import { CardForm } from "@/components/card-form";
+import { CardLifecycle } from "@/components/card-lifecycle";
+import { SpendHistory } from "@/components/spend-history";
 import { ConfirmSubmit, ModalForm } from "@/components/forms";
 import { ArrowLeftIcon, CardIcon, CheckIcon, InfoIcon, TrashIcon } from "@/components/icons";
 import { Badge, ButtonLink, Card, CardHeader, EmptyState, cx } from "@/components/ui";
@@ -49,6 +51,13 @@ export default function CardDetailView() {
     { label: "Planned", date: card.planned_for ? `${card.planned_for}-01` : null, display: formatMonth(card.planned_for), show: card.status === "planned" },
     { label: "Applied", date: card.applied_date, display: formatDate(card.applied_date), show: !!card.applied_date },
     { label: card.status === "denied" ? "Denied" : "Approved", date: card.approved_date, display: formatDate(card.approved_date), show: !!card.approved_date },
+    ...card.product_changes.map((p, i) => ({
+      label: `Switched to ${ctx.catalog.get(p.to_slug)?.name ?? p.to_slug}`,
+      date: p.date,
+      display: formatDate(p.date),
+      show: true,
+      key: `pc-${i}`,
+    })),
     { label: "Bonus fully posted", date: card.bonus_received_date, display: formatDate(card.bonus_received_date), show: !!card.bonus_received_date },
     { label: "Next annual fee", date: fee?.date ?? null, display: fee ? `${formatDate(fee.date)} · ${money(fee.amount)}` : "", show: !!fee },
     { label: "Closed", date: card.closed_date, display: formatDate(card.closed_date), show: !!card.closed_date },
@@ -104,15 +113,12 @@ export default function CardDetailView() {
               <ModalForm label="Close card" title="Close this card" variant="secondary" action={closeCard} submitLabel="Close card" icon={false}>
                 <input type="hidden" name="card_id" value={card.id} />
                 <p className="text-sm text-stone-600">
-                  Before closing, consider asking for a retention offer or switching to a no-fee card to keep your credit history.
+                  Before closing, consider asking for a retention offer or switching to a no-fee card to keep your credit history. Use
+                  &ldquo;Switch product&rdquo; below for a switch.
                 </p>
                 <div>
                   <label className="label" htmlFor="close-date">Closed on</label>
                   <input id="close-date" name="closed_date" type="date" defaultValue={ctx.today} required className="input" />
-                </div>
-                <div>
-                  <label className="label" htmlFor="close-pc">Product switched to (optional)</label>
-                  <input id="close-pc" name="product_change" placeholder="e.g. TD Rewards Visa" className="input" />
                 </div>
               </ModalForm>
             )}
@@ -134,13 +140,17 @@ export default function CardDetailView() {
             </Card>
           )}
 
+          {card.status !== "planned" && card.status !== "denied" && (
+            <SpendHistory cardId={card.id} entries={view.entries} today={ctx.today} />
+          )}
+
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             {timeline.length > 0 && (
               <Card className="p-5">
                 <h2 className="text-sm font-semibold text-stone-900">Timeline</h2>
                 <ol className="mt-4 space-y-4 border-l border-stone-200 pl-4">
                   {timeline.map((t) => (
-                    <li key={t.label} className="relative">
+                    <li key={"key" in t ? t.key : t.label} className="relative">
                       <span
                         className={cx(
                           "absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full ring-4 ring-white",
@@ -225,6 +235,8 @@ export default function CardDetailView() {
               )}
             </Card>
           )}
+
+          {(card.status === "active" || card.status === "closed") && <CardLifecycle card={card} catalog={ctx.catalog} today={ctx.today} />}
 
           {(inquiries.length > 0 || referrals.length > 0) && (
             <Card className="p-5">
