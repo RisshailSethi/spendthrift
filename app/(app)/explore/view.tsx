@@ -5,7 +5,9 @@ import { useAppData } from "@/lib/use-app-data";
 import { PageLoading } from "@/components/page-loading";
 import Link from "next/link";
 import { ExploreList, type ExploreCard } from "@/components/explore-list";
-import { Disclaimer, PageHeader, cx } from "@/components/ui";
+import { NextCardPlan } from "@/components/next-card-plan";
+import { Card, CardHeader, Disclaimer, PageHeader, cx } from "@/components/ui";
+import { planNextCards } from "@/lib/planner";
 import { requireUser } from "@/lib/auth";
 import { catalogBonusValue, catalogFirstYearValue, eligibilityFor, householdIncome } from "@/lib/calc";
 import { loadViewContext } from "@/lib/cards";
@@ -54,6 +56,20 @@ export default function ExploreView() {
     };
   });
 
+  const plan = player
+    ? planNextCards({
+        player,
+        playerCards,
+        inquiries: playerInquiries,
+        spend: ctx.spend,
+        catalog: ctx.catalog,
+        issuers: ctx.issuers,
+        vals: ctx.vals,
+        householdIncome: household,
+        today: ctx.today,
+      })
+    : null;
+
   const issuers = [...ctx.issuers.values()]
     .filter((i) => catalog.some((c) => c.issuer_id === i.id))
     .map((i) => ({ id: i.id, name: i.name }));
@@ -77,6 +93,19 @@ export default function ExploreView() {
             </Link>
           ))}
         </div>
+      )}
+      {player && (
+        <Card id="plan" className="mb-6 scroll-mt-6">
+          <CardHeader
+            title={ctx.players.length > 1 ? `Next-card plan for ${player.name}` : "Your next-card plan"}
+            description={
+              plan?.mode === "plan"
+                ? "Highest first-year value first, timed so each minimum spend fits your monthly spend and the bank rules."
+                : "Top bonuses you can get today."
+            }
+          />
+          <div className="p-5 pt-4">{plan && <NextCardPlan plan={plan} />}</div>
+        </Card>
       )}
       <ExploreList cards={cards} issuers={issuers} playerId={player?.id ?? null} planAction={planCard} />
       <Disclaimer className="mt-8">
