@@ -182,6 +182,7 @@ export function planNextCards(input: PlannerInput): Plan {
     let from: string;
     if (elig.state === "eligible") from = today;
     else if (elig.state === "cooldown" && elig.eligibleFrom && elig.eligibleFrom <= lookaheadEnd) from = elig.eligibleFrom;
+    else if (elig.state === "held" || elig.state === "once") continue;
     else {
       skipped.push({
         card,
@@ -253,13 +254,12 @@ export function planNextCards(input: PlannerInput): Plan {
     }
   }
 
-  // Only explain skips that were worth more than something in the plan.
-  const floor = picks.length ? Math.min(...picks.map((p) => p.value)) : -Infinity;
   return {
     mode: "plan",
     monthlySpend: monthly,
     picks: picks.sort((a, b) => a.applyOn.localeCompare(b.applyOn) || b.value - a.value),
-    skipped: skipped.filter((s) => s.value > floor).slice(0, 6),
+    // The highest-value cards left out (cards you hold or used once aren't listed).
+    skipped: skipped.slice(0, 6),
     committed: committed.slice(0, horizon),
   };
 }

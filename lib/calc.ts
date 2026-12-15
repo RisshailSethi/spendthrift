@@ -445,11 +445,11 @@ export function eligibilityFor(
     if (scope === "issuer") return p.issuer_id === cc.issuer_id;
     return false;
   };
-  // Products you switched into only count toward the rule when the issuer counts switches,
-  // except that holding the card right now always counts.
+  // A product you switched into only counts when the issuer counts switches, unless you
+  // hold it right now or closed the account while it was that product.
   const matches = history
     .flatMap(productPeriods)
-    .filter((p) => periodMatches(p) && (p.original || countsSwitch || p.current));
+    .filter((p) => periodMatches(p) && (p.original || countsSwitch || p.current || (p.end !== null && p.end === p.card.closed_date)));
 
   const cautions: string[] = [];
 
